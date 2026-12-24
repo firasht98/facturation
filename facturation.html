@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Facturation</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style id="css">
+*{box-sizing:border-box}body{margin:0;font:14px "Segoe UI",sans-serif;background:#e8ecef;color:#17252f}
+nav{background:#14465a;padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;padding:7px 13px;border:1px solid #14465a;background:#fff;border-radius:4px;cursor:pointer}
+button.p{background:#e9a227;border-color:#e9a227;font-weight:600}
+input,textarea,select{font:inherit;padding:6px;border:1px solid #aab6be;border-radius:3px;width:100%}
+.sheet{background:#fff;max-width:210mm;margin:16px auto;padding:12mm}
+.row{display:flex;gap:16px;margin-bottom:14px;flex-wrap:wrap}.row>div{flex:1;min-width:220px}
+table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6d808c;padding:5px;text-align:left}th{background:#dde7ec}
+.n{text-align:right;white-space:nowrap}pre{font:inherit;white-space:pre-wrap;margin:0}
+#logo,.logo{max-height:90px;max-width:100%}#status{color:#fff;margin-left:auto}
+.tot{width:300px;margin-left:auto}
+@media print{@page{size:A4;margin:10mm}body{background:#fff}nav,.no{display:none!important}.sheet{margin:0;padding:0;max-width:none}tr{break-inside:avoid}input{border:0;padding:0}}
+</style></head><body>
+<nav>
+<button class="p" onclick="nouvelle()">Créer une facture</button>
+<button onclick="sync().then(e=>{liste();if(e)msg(e)})">Factures</button>
+<button onclick="reglages()">En-tête et réglages</button>
+<button onclick="dossier()">Choisir le dossier</button>
+<button onclick="deconnexion()">Se déconnecter</button>
+<button onclick="verifier(true)">Vérifier les mises à jour</button>
+<button id="maj" class="p" style="display:none" onclick="alert('Enregistrez votre facture, fermez le logiciel puis rouvrez-le.')">Nouvelle mise à jour disponible</button>
+<span id="status"></span>
+</nav>
+<main class="sheet" id="main"></main>
+<datalist id="dc"></datalist><datalist id="da"></datalist>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const f=n=>(+n||0).toFixed(3);
+let db={set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};
+try{db=JSON.parse(localStorage.factu)||db}catch(e){}
+let dir=null,cur=null;
+const msg=t=>$('status').textContent=t;
+const local=()=>{try{localStorage.factu=JSON.stringify(db)}catch(e){msg('Mémoire pleine : réduisez le logo')}};
+
+function idb(mode,val){return new Promise(ok=>{const r=indexedDB.open('factu',1);
+r.onupgradeneeded=()=>r.result.createObjectStore('k');
+r.onsuccess=()=>{const s=r.result.transaction('k',mode).objectStore('k');const q=val===undefined?s.get('dir'):s.put(val,'dir');q.onsuccess=()=>ok(q.result)};
+r.onerror=()=>ok(null)})}
+async function acces(){if(!dir)return false;const o={mode:'readwrite'};
+return await dir.queryPermission(o)==='granted'||await dir.requestPermission(o)==='granted'}
+async function ecrire(d,nom,txt){const h=await d.getFileHandle(nom,{create:true});const w=await h.createWritable();await w.write(txt);await w.close()}
+const fusion=(a,b,k)=>[...new Map([...a,...b].map(x=>[x[k],x])).values()];
+async function dossier(){
+ if(!window.showDirectoryPicker)return alert('Ouvrez ce fichier avec Google Chrome ou Microsoft Edge.');
+ try{dir=await showDirectoryPicker({mode:'readwrite'})}catch(e){return}
+ await idb('readwrite',dir);
+ let t=null;try{t=await(await(await dir.getFileHandle('data.json')).getFile()).text()}catch(e){}
+ if(t){try{fusionner(JSON.parse(t))}catch(e){return alert('data.json illisible dans ce dossier, rien n’a été modifié.')}}
+ local();await sync();listes();msg('Dossier : '+dir.name);if(!cur)liste()}
+const uni=(a,b,k)=>{const m=new Map();for(const x of[...(a||[]),...(b||[])]){const c=k(x),o=m.get(c);if(!o||(x.maj||0)>=(o.maj||0))m.set(c,x)}return[...m.values()]};
+const cle=x=>x.id||x.num;
+function fusionner(d){if((d.set.maj||0)>(db.set.maj||0)||(!db.set.maj&&!db.factures.length))db.set=d.set;
+ db.clients=uni(d.clients,db.clients,x=>x.nom);db.articles=uni(d.articles,db.articles,x=>x.nom);db.factures=uni(d.factures,db.factures,cle)}
+async function lire(){if(!dir)return' : aucun dossier choisi';
+ try{if(!await acces())return' : accès au dossier refusé';let t='';
+  try{t=await(await(await dir.getFileHandle('data.json')).getFile()).text()}catch(e){if(e.name!=='NotFoundError')throw e}
+  if(t){const d=JSON.parse(t);if(d.uid&&d.uid!==db.uid)return' : ce dossier appartient à un autre compte';fusionner(d)}local();listes();return''}
+ catch(e){return' : NON synchronisé (dossier ou data.json illisible)'}}
+async function copie(){const e=await lire();if(e)return e;
+ try{await ecrire(dir,'data.json',JSON.stringify(db));return''}catch(x){return' : NON synchronisé (écriture impossible)'}}
+// Vous pouvez coller ici les deux valeurs Firebase avant de créer l'exe
+const FB={key:'',url:''};
+let cx={};try{cx=JSON.parse(localStorage.factuF)||{}}catch(e){}
+const garder=()=>localStorage.factuF=JSON.stringify(cx);
+async function http(u,o){const r=await fetch(u,o),j=await r.json();if(!r.ok)throw Error(j?.error?.message||j?.error||r.status);return j}
+async function enligne(){if(!cx.refresh)return'';
+ try{if(Date.now()>cx.exp){const j=await http('https://securetoken.googleapis.com/v1/token?key='+cx.key,{method:'POST',body:new URLSearchParams({grant_type:'refresh_token',refresh_token:cx.refresh})});
+   Object.assign(cx,{token:j.id_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in-60)*1000});garder()}
+  const u=cx.url+'/users/'+cx.uid+'.json?auth='+cx.token,d=await http(u);if(d)fusionner(JSON.parse(d));local();listes();
+  await http(u,{method:'PUT',body:JSON.stringify(JSON.stringify(db))});return''}
+ catch(e){return' : NON synchronisé en ligne ('+e.message+')'}}
+async function sync(){if(dir)try{await acces()}catch(e){}
+ const e=await enligne(),d=dir?await copie():'';return e+d}
+function ecran(){cur=null;document.querySelector('nav').style.display='none';
+ const conf=FB.key&&FB.url?'':`Clé API Firebase<input id="k" value="${esc(cx.key)}">Adresse de la base (databaseURL)<input id="u" value="${esc(cx.url)}">`;
+ $('main').innerHTML=`<h2>Facturation</h2>${conf}E-mail<input id="m" type="email" value="${esc(cx.mail)}">Mot de passe (6 caractères minimum)<input id="pw" type="password" value="${esc(cx.mdp)}">
+<p><label><input type="checkbox" id="sm" style="width:auto" ${cx.mdp?'checked':''}> Enregistrer le mot de passe sur ce PC</label><br><label><input type="checkbox" style="width:auto" onchange="$('pw').type=this.checked?'text':'password'"> Afficher le mot de passe</label></p>
+<p><button class="p" onclick="entrer('signInWithPassword')">Se connecter</button> <button onclick="entrer('signUp')">S'inscrire</button></p>`}
+async function entrer(action){Object.assign(cx,{key:FB.key||$('k').value.trim(),url:(FB.url||$('u').value.trim()).replace(/\/$/,''),mail:$('m').value.trim()});garder();
+ if(!cx.key||!cx.url.startsWith('https://'))return alert('Renseignez la clé API et l’adresse de la base.');
+ try{const j=await http('https://identitytoolkit.googleapis.com/v1/accounts:'+action+'?key='+cx.key,{method:'POST',body:JSON.stringify({email:cx.mail,password:$('pw').value,returnSecureToken:true})});
+  // un autre compte sur ce PC : ses données restent séparées
+  if(db.uid&&db.uid!==j.localId){localStorage['factu_'+db.uid]=JSON.stringify(db);
+   db=JSON.parse(localStorage['factu_'+j.localId]||'null')||{set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};dir=null;await idb('readwrite',0)}
+  cx.mdp=$('sm').checked?$('pw').value:'';db.uid=j.localId;Object.assign(cx,{uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
+ catch(e){return alert('Impossible : '+e.message)}
+ document.querySelector('nav').style.display='';const e=await sync();listes();liste();msg(cx.mail+e)}
+function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
+const VERSION=2;
+const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
+async function verifier(manuel){
+ if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
+ try{const t=await(await fetch(MAJ+'?t='+Date.now(),{cache:'no-store'})).text(),v=+(t.match(/const VERSION=(\d+);/)||[])[1];
+  if(!v)throw 0;const neuf=v>VERSION;$('maj').style.display=neuf?'':'none';
+  if(manuel)alert(neuf?'Une mise à jour est disponible : fermez puis rouvrez le logiciel.':'Vous avez la dernière version ('+VERSION+').')}
+ catch(e){if(manuel)alert('Vérification impossible : vérifiez internet et l’adresse.')}}
+verifier();setInterval(verifier,600000);
+function listes(){$('dc').innerHTML=db.clients.map(c=>`<option value="${esc(c.nom)}">`).join('');
+ $('da').innerHTML=db.articles.map(a=>`<option value="${esc(a.nom)}">`).join('')}
+
+async function nouvelle(){const etat=await sync();if(etat)alert('Attention'+etat+'. Le numéro peut exister déjà sur un autre PC.');const an=new Date().getFullYear();
+ const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(an+'-')).map(x=>+x.num.split('-')[1]))+1;
+ cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:[{nom:'',q:1,pu:0}],tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form()}
+function head(x){return `<div class="row"><div>${db.set.logo?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
+function form(){const c=cur.client;
+ $('main').innerHTML=head(cur)+`<div><h2>Facture N° ${cur.num}</h2>Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
+<div class="row"><div>Client (choisir ou taper un nouveau)<input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div>
+<div>Adresse<input value="${esc(c.adr)}" onchange="cur.client.adr=this.value">Matricule fiscal<input value="${esc(c.mf)}" onchange="cur.client.mf=this.value"></div></div>
+<table><tr><th>Désignation</th><th width="80">Qté</th><th width="120">P.U. HT</th><th width="110">Total HT</th><th class="no" width="40"></th></tr>
+${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td>
+<td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td>
+<td><input type="number" step="0.001" value="${l.pu}" onchange="ligne(${i},'pu',this.value)"></td>
+<td class="n">${f(l.q*l.pu)}</td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
+<button class="no" onclick="cur.lignes.push({nom:'',q:1,pu:0});form()">Ajouter un article</button>
+${totaux(cur)}
+<p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button></p>`}
+function client(v){const k=db.clients.find(c=>c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
+function ligne(i,k,v){const l=cur.lignes[i];l[k]=k==='nom'?v.trim():+v;
+ if(k==='nom'){const a=db.articles.find(a=>a.nom===l.nom);if(a)l.pu=a.pu}
+ // léger délai pour que le clic sur un bouton passe avant le réaffichage
+ setTimeout(form,150)}
+function calc(x){const ht=x.lignes.reduce((s,l)=>s+Math.round(l.q*l.pu*1000)/1000,0);const tva=Math.round(ht*x.tva*10)/1000;return{ht,tva,ttc:ht+tva+(+x.timbre)}}
+function totaux(x){const t=calc(x);return `<table class="tot"><tr><td>Total HT</td><td class="n">${f(t.ht)}</td></tr><tr><td>TVA ${x.tva}%</td><td class="n">${f(t.tva)}</td></tr><tr><td>Timbre fiscal</td><td class="n">${f(x.timbre)}</td></tr><tr><th>Total TTC (DT)</th><th class="n">${f(t.ttc)}</th></tr></table>
+<p>Arrêtée la présente facture à la somme de : <b>${somme(t.ttc)}</b></p>`}
+function mots(n){const u=['zéro','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize','dix-sept','dix-huit','dix-neuf'],d=['','','vingt','trente','quarante','cinquante','soixante','soixante','quatre-vingt','quatre-vingt'];
+ if(n<20)return u[n];
+ if(n<100){let a=n/10|0,b=n%10;if(a===7||a===9)b+=10;if(!b)return d[a]+(a===8?'s':'');return d[a]+((b===1||b===11)&&a<8?' et ':'-')+u[b]}
+ if(n<1000){const a=n/100|0,b=n%100;return(a>1?u[a]+' ':'')+'cent'+(a>1&&!b?'s':'')+(b?' '+mots(b):'')}
+ for(const[v,nom]of[[1e6,'million'],[1e3,'mille']])if(n>=v){const a=n/v|0,b=n%v;
+  const g=v===1e3?(a>1?mots(a).replace(/(cent|vingt)s$/,'$1')+' ':'')+nom:mots(a)+' '+nom+(a>1?'s':'');return g+(b?' '+mots(b):'')}}
+function somme(x){const m=Math.round(x*1000),d=m/1000|0;return mots(d)+' dinar'+(d>1?'s':'')+(m%1000?' et '+mots(m%1000)+' millimes':'')}
+
+async function enregistrer(){
+ cur.lignes=cur.lignes.filter(l=>l.nom);
+ if(!cur.client.nom||!cur.lignes.length){alert('Ajoutez un client et au moins un article.');form();return false}
+ const ok=await acces();
+ delete cur.neuf;
+ const maj=Date.now();cur.maj=maj;db.clients=uni(db.clients,[{...cur.client,maj}],x=>x.nom);
+ db.articles=uni(db.articles,cur.lignes.map(l=>({nom:l.nom,pu:l.pu,maj})),x=>x.nom);
+ db.factures=uni(db.factures,[JSON.parse(JSON.stringify(cur))],cle);
+ local();listes();form();
+ if(!ok){msg('Facture enregistrée'+await enligne());return true}
+ try{const etat=await sync();
+  const doc=$('main').cloneNode(true);doc.querySelectorAll('.no').forEach(e=>e.remove());
+  doc.querySelectorAll('input').forEach(e=>e.replaceWith(e.value));
+  await ecrire(dir,'Facture_'+cur.num+'.html',`<meta charset="utf-8"><style>${$('css').textContent}</style><main class="sheet">${doc.innerHTML}</main>`);
+  msg('Facture '+cur.num+' enregistrée dans '+dir.name+etat)}catch(e){msg('Erreur d’écriture dans le dossier')}
+ return true}
+async function imprimer(){if(await enregistrer()){document.title='Facture_'+cur.num;window.print();document.title='Facturation'}}
+function liste(){cur=null;$('main').innerHTML='<h2>Factures</h2>'+(db.factures.length?'<table><tr><th>N°</th><th>Date</th><th>Client</th><th>TTC</th></tr>'+[...db.factures].sort((a,b)=>b.num.localeCompare(a.num)).map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td><td class="n">${f(calc(x).ttc)}</td></tr>`).join('')+'</table>':'<p>Aucune facture. Commencez par « En-tête et réglages », choisissez le dossier, puis « Créer une facture ».</p>')}
+function ouvrir(n){cur=JSON.parse(JSON.stringify(db.factures.find(x=>cle(x)===n)));form()}
+function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et réglages</h2>En-tête<textarea rows="6" id="e">${esc(s.entete)}</textarea>
+<p>Logo ou image d’en-tête<input type="file" accept="image/*" id="lg"></p>${s.logo?`<img class="logo" src="${s.logo}"><br><button onclick="db.set.logo='';db.set.maj=Date.now();local();reglages()">Retirer l’image</button>`:''}
+<p>TVA %<input type="number" id="t" value="${s.tva}">Timbre fiscal (DT)<input type="number" step="0.001" id="ti" value="${s.timbre}"></p><button class="p" onclick="sauverR()">Enregistrer</button>`;
+ $('lg').onchange=e=>{if(!e.target.files[0])return;const r=new FileReader();r.onload=()=>{db.set.logo=r.result;db.set.maj=Date.now();local();$('status').textContent='Image ajoutée';const v=$('e').value;db.set.entete=v;reglages()};r.readAsDataURL(e.target.files[0])}}
+async function sauverR(){Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
+idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'Aucun dossier choisi')});
+listes();liste();if(!cx.refresh)ecran();else enligne();
+</script></body></html>
