@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style id="css">
 *{box-sizing:border-box}body{margin:0;font:14px "Segoe UI",sans-serif;background:#e8ecef;color:#17252f}
-nav{background:#14465a;padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#menu[hidden]{display:none!important}nav{background:#14465a;padding:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 button{font:inherit;padding:7px 13px;border:1px solid #14465a;background:#fff;border-radius:4px;cursor:pointer}
 button.p{background:#e9a227;border-color:#e9a227;font-weight:600}
 input,textarea,select{font:inherit;padding:6px;border:1px solid #aab6be;border-radius:3px;width:100%}
@@ -20,10 +20,13 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <button onclick="sync().then(e=>{liste();if(e)msg(e)})">Factures</button>
 <button onclick="reglages()">En-tête et réglages</button>
 <button onclick="dossier()">Choisir le dossier</button>
-<button onclick="deconnexion()">Se déconnecter</button>
-<button onclick="verifier(true)">Vérifier les mises à jour</button>
-<button id="maj" class="p" style="display:none" onclick="alert('Enregistrez votre facture, fermez le logiciel puis rouvrez-le.')">Nouvelle mise à jour disponible</button>
 <span id="status"></span>
+<span style="position:relative"><button id="moi" onclick="menu()"></button>
+<span id="menu" hidden style="position:absolute;right:0;top:40px;background:#fff;padding:8px;border:1px solid #14465a;border-radius:6px;display:grid;gap:6px;min-width:250px;z-index:5">
+<button onclick="menu();motDePasse()">Modifier le mot de passe</button>
+<button onclick="menu();verifier(true)">Vérifier les mises à jour</button>
+<button id="maj" class="p" style="display:none" onclick="installer()">Installer la mise à jour</button>
+<button onclick="menu();deconnexion()">Se déconnecter</button></span></span>
 </nav>
 <main class="sheet" id="main"></main>
 <datalist id="dc"></datalist><datalist id="da"></datalist>
@@ -112,17 +115,32 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
    db=JSON.parse(localStorage['factu_'+j.localId]||'null')||{set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};dir=null;await idb('readwrite',0)}
   db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
  catch(e){return alert('Connexion impossible : '+erreur(e))}
- document.querySelector('nav').style.display='';const e=await sync();listes();liste();msg(cx.mail+e)}
+ document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e)}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=4;
+const VERSION=5;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
  try{const t=await(await fetch(MAJ+'?t='+Date.now(),{cache:'no-store'})).text(),v=+(t.match(/const VERSION=(\d+);/)||[])[1];
-  if(!v)throw 0;const neuf=v>VERSION;$('maj').style.display=neuf?'':'none';
+  if(!v)throw 0;const neuf=v>VERSION;$('maj').style.display=neuf?'':'none';dispo=neuf;profil();
   if(manuel)alert(neuf?'Une mise à jour est disponible : fermez puis rouvrez le logiciel.':'Vous avez la dernière version ('+VERSION+').')}
  catch(e){if(manuel)alert('Vérification impossible : vérifiez internet et l’adresse.')}}
 verifier();setInterval(verifier,600000);
+let dispo=false;
+const menu=()=>$('menu').hidden=!$('menu').hidden;
+function profil(){$('moi').innerHTML=esc(cx.pseudo||(cx.mail||'Compte').split('@')[0])+' ▾'+(dispo?' <b style="color:#d61f1f" title="Mise à jour disponible">● Nouveau</b>':'')}
+async function chargerProfil(){profil();try{const c=cx.refresh&&await http(base('comptes/'+cx.uid,cx.token));if(c){cx.pseudo=c.pseudo;garder();profil()}}catch(e){}}
+document.addEventListener('click',e=>{if(!e.target.closest('#menu,#moi'))$('menu').hidden=true});
+function installer(){menu();if(confirm('Enregistrez votre facture avant. Le logiciel va se fermer : rouvrez-le pour avoir la nouvelle version. Continuer ?')){window.close();setTimeout(()=>alert('Fermez la fenêtre puis rouvrez le logiciel.'),500)}}
+function motDePasse(){const d=document.createElement('dialog');
+ d.innerHTML=`<h3>Modifier le mot de passe</h3>Mot de passe actuel<input type="password" id="a">Nouveau mot de passe<input type="password" id="n1">Confirmer<input type="password" id="n2"><p><button class="p" id="v">Modifier</button> <button id="x">Annuler</button></p>`;
+ document.body.append(d);d.showModal();d.onclose=()=>d.remove();$('x').onclick=()=>d.close();
+ $('v').onclick=async()=>{const n=$('n1').value;
+  if(n.length<6||n!==$('n2').value)return alert('6 caractères minimum, et les deux saisies doivent être identiques.');
+  try{const j=await auth('signInWithPassword',{email:cx.mail,password:$('a').value,returnSecureToken:true});
+   const k=await auth('update',{idToken:j.idToken,password:n,returnSecureToken:true});
+   Object.assign(cx,{token:k.idToken,refresh:k.refreshToken,exp:Date.now()+(k.expiresIn-60)*1000,mdp:cx.mdp?n:''});garder();d.close();alert('Mot de passe modifié.')}
+  catch(e){alert('Impossible : '+erreur(e))}}}
 function listes(){$('dc').innerHTML=db.clients.map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
@@ -183,5 +201,5 @@ function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et
  $('lg').onchange=e=>{if(!e.target.files[0])return;const r=new FileReader();r.onload=()=>{db.set.logo=r.result;db.set.maj=Date.now();local();$('status').textContent='Image ajoutée';const v=$('e').value;db.set.entete=v;reglages()};r.readAsDataURL(e.target.files[0])}}
 async function sauverR(){Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
 idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'Aucun dossier choisi')});
-listes();liste();if(!cx.refresh)ecran();else enligne();
+listes();liste();if(!cx.refresh)ecran();else enligne().then(chargerProfil);
 </script></body></html>
