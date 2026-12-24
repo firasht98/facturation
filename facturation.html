@@ -64,7 +64,7 @@ async function lire(){if(!dir)return' : aucun dossier choisi';
 async function copie(){const e=await lire();if(e)return e;
  try{await ecrire(dir,'data.json',JSON.stringify(db));return''}catch(x){return' : NON synchronisé (écriture impossible)'}}
 // Vous pouvez coller ici les deux valeurs Firebase avant de créer l'exe
-const FB={key:'',url:''};
+const FB={key:'AIzaSyAGPArmPIdgMuDEPOR7-s3WoYy2WsMv7Hs',url:'https://facturation-3322f-default-rtdb.europe-west1.firebasedatabase.app'};
 let cx={};try{cx=JSON.parse(localStorage.factuF)||{}}catch(e){}
 const garder=()=>localStorage.factuF=JSON.stringify(cx);
 async function http(u,o){const r=await fetch(u,o),j=await r.json();if(!r.ok)throw Error(j?.error?.message||j?.error||r.status);return j}
@@ -91,7 +91,7 @@ async function entrer(action){Object.assign(cx,{key:FB.key||$('k').value.trim(),
  catch(e){return alert('Impossible : '+e.message)}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();msg(cx.mail+e)}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=2;
+const VERSION=3;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
