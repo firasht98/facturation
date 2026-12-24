@@ -24,6 +24,8 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <button class="p" onclick="nouvelle()">Créer une facture</button>
 <button onclick="sync().then(e=>{liste();if(e)msg(e)})">Factures</button>
 <button onclick="nouveauBL()">Bon de livraison</button>
+<button onclick="gerer('clients')">Clients</button>
+<button onclick="gerer('articles')">Articles</button>
 <button onclick="reglages()">En-tête et réglages</button>
 <span id="status"></span>
 <button onclick="fermer()">Fermer</button>
@@ -125,7 +127,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=14;
+const VERSION=15;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
@@ -210,8 +212,26 @@ function decouper(c){const W=c.width,H=c.height,px=c.getContext('2d').getImageDa
  $('th').oninput=$('tp').oninput=dessiner;dessiner();$('ann').onclick=()=>d.close();
  $('val').onclick=async()=>{const h=extrait(0,hh()),p=extrait(H-hp(),hp());d.close();
   Object.assign(db.set,{logo:h||db.set.logo,bande:h?true:db.set.bande,entete:h?'':db.set.entete,pied:p,maj:Date.now()});local();reglages();await sync();msg('En-tête et pied de page enregistrés')}}
-function listes(){$('dc').innerHTML=db.clients.map(c=>`<option value="${esc(c.nom)}">`).join('');
- $('da').innerHTML=db.articles.map(a=>`<option value="${esc(a.nom)}">`).join('')}
+const CHAMPS={clients:[['nom','Nom'],['tel','Téléphone'],['adr','Adresse'],['mf','Matricule fiscal']],articles:[['nom','Désignation'],['pu','P.U. HT']]};
+function gerer(t){cur=null;const art=t==='articles',ch=CHAMPS[t];
+ const prix=nom=>[...new Set(db.factures.filter(x=>x.type!=='bl').flatMap(x=>x.lignes).filter(l=>l.nom===nom).map(l=>f(l.pu)))].join(' · ');
+ const l=db[t].filter(x=>!x.suppr).sort((a,b)=>a.nom.localeCompare(b.nom));
+ $('main').innerHTML=`<h2>${art?'Mes articles':'Mes clients'} (${l.length})</h2><p><button class="p" id="plus">${art?'Ajouter un article':'Ajouter un client'}</button></p><input id="q" placeholder="Rechercher…">
+<table><tr>${ch.map(c=>'<th>'+c[1]+'</th>').join('')}${art?'<th>Prix déjà facturés</th>':''}<th width="170"></th></tr>${l.map((x,i)=>`<tr class="el">${ch.map(c=>`<td>${esc(c[0]==='pu'?f(x.pu):x[c[0]])}</td>`).join('')}${art?'<td>'+prix(x.nom)+'</td>':''}<td><button data-m="${i}">Modifier</button> <button data-s="${i}">Supprimer</button></td></tr>`).join('')}</table>`;
+ $('plus').onclick=()=>fiche(t);
+ $('q').oninput=e=>document.querySelectorAll('tr.el').forEach(tr=>tr.style.display=tr.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none');
+ document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>fiche(t,l[b.dataset.m]));
+ document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{const x=l[b.dataset.s];if(confirm('Supprimer « '+x.nom+' » ? Les factures existantes ne changent pas.'))changer(t,[{nom:x.nom,suppr:true,maj:Date.now()}])})}
+function fiche(t,x){const ch=CHAMPS[t],d=panneau(`<h3>${x?'Modifier':'Ajouter'}</h3>${ch.map(c=>`${c[1]}<input id="f_${c[0]}" ${c[0]==='pu'?'type="number" step="0.001"':''} value="${esc(x?x[c[0]]:'')}">`).join('')}<p><button class="p" id="fok">Enregistrer</button> <button id="fno">Annuler</button></p>`);
+ $('fno').onclick=()=>d.close();
+ $('fok').onclick=()=>{const n={...x,maj:Date.now()};ch.forEach(c=>n[c[0]]=c[0]==='pu'?+$('f_'+c[0]).value:$('f_'+c[0]).value.trim());delete n.suppr;
+  if(!n.nom)return alert('Le nom est obligatoire.');
+  if((!x||x.nom!==n.nom)&&db[t].some(y=>!y.suppr&&y.nom===n.nom))return alert('Ce nom existe déjà.');
+  d.close();changer(t,x&&x.nom!==n.nom?[{nom:x.nom,suppr:true,maj:n.maj},n]:[n])}}
+// une suppression est gardée comme marque, pour que la synchronisation ne la fasse pas revenir
+async function changer(t,elements){db[t]=uni(db[t],elements,x=>x.nom);local();listes();gerer(t);const e=await sync();msg('Enregistré'+e)}
+function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<option value="${esc(c.nom)}">`).join('');
+ $('da').innerHTML=db.articles.filter(a=>!a.suppr).map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
 async function nouvelle(){const etat=await sync();if(etat)alert('Attention'+etat+'. Le numéro peut exister déjà sur un autre PC.');const an=new Date().getFullYear();
  const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(an+'-')).map(x=>+x.num.split('-')[1]))+1;
@@ -230,9 +250,9 @@ ${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange
 ${totaux(cur)}
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
 <p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button> <button onclick="blDepuisFacture()">Créer le bon de livraison</button></p>`}
-function client(v){const k=db.clients.find(c=>c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
+function client(v){const k=db.clients.find(c=>!c.suppr&&c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
 function ligne(i,k,v){const l=cur.lignes[i];l[k]=k==='nom'?v.trim():+v;
- if(k==='nom'){const a=db.articles.find(a=>a.nom===l.nom);if(a)l.pu=a.pu}
+ if(k==='nom'){const a=db.articles.find(a=>!a.suppr&&a.nom===l.nom);if(a)l.pu=a.pu}
  // léger délai pour que le clic sur un bouton passe avant le réaffichage
  setTimeout(form,150)}
 function calc(x){const ht=x.lignes.reduce((s,l)=>s+Math.round(l.q*l.pu*1000)/1000,0);const tva=Math.round(ht*x.tva*10)/1000;return{ht,tva,ttc:ht+tva+(+x.timbre)}}
@@ -251,8 +271,8 @@ async function enregistrer(){
  if(!cur.client.nom||!cur.lignes.length){alert('Ajoutez un client et au moins un article.');form();return false}
  const ok=await acces();
  delete cur.neuf;
- const maj=Date.now();cur.maj=maj;db.clients=uni(db.clients,[{...cur.client,maj}],x=>x.nom);
- db.articles=uni(db.articles,cur.lignes.filter(l=>cur.type!=='bl'||!db.articles.some(a=>a.nom===l.nom)).map(l=>({nom:l.nom,pu:l.pu,maj})),x=>x.nom);
+ const maj=Date.now();cur.maj=maj;db.clients=uni(db.clients,[{...db.clients.find(c=>!c.suppr&&c.nom===cur.client.nom),...cur.client,maj}],x=>x.nom);
+ db.articles=uni(db.articles,cur.lignes.filter(l=>cur.type!=='bl'||!db.articles.some(a=>!a.suppr&&a.nom===l.nom)).map(l=>({nom:l.nom,pu:l.pu,maj})),x=>x.nom);
  db.factures=uni(db.factures,[JSON.parse(JSON.stringify(cur))],cle);
  local();listes();form();marquer();
  if(!ok){msg('Facture enregistrée'+await enligne());return true}
