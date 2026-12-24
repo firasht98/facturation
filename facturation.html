@@ -19,10 +19,10 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <button class="p" onclick="nouvelle()">Créer une facture</button>
 <button onclick="sync().then(e=>{liste();if(e)msg(e)})">Factures</button>
 <button onclick="reglages()">En-tête et réglages</button>
-<button onclick="dossier()">Choisir le dossier</button>
 <span id="status"></span>
 <span style="position:relative"><button id="moi" onclick="menu()"></button>
 <span id="menu" hidden style="position:absolute;right:0;top:40px;background:#fff;padding:8px;border:1px solid #14465a;border-radius:6px;display:grid;gap:6px;min-width:250px;z-index:5">
+<button onclick="menu();voirDossier()">Dossier</button>
 <button onclick="menu();motDePasse()">Modifier le mot de passe</button>
 <button onclick="menu();verifier(true)">Vérifier les mises à jour</button>
 <button id="maj" class="p" style="display:none" onclick="installer()">Installer la mise à jour</button>
@@ -115,9 +115,9 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
    db=JSON.parse(localStorage['factu_'+j.localId]||'null')||{set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};dir=null;await idb('readwrite',0)}
   db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
  catch(e){return alert('Connexion impossible : '+erreur(e))}
- document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e)}
+ document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=6;
+const VERSION=7;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
@@ -147,6 +147,14 @@ function motDePasse(){const d=document.createElement('dialog');
    const k=await auth('update',{idToken:j.idToken,password:n,returnSecureToken:true});
    Object.assign(cx,{token:k.idToken,refresh:k.refreshToken,exp:Date.now()+(k.expiresIn-60)*1000,mdp:cx.mdp?n:''});garder();d.close();alert('Mot de passe modifié.')}
   catch(e){alert('Impossible : '+erreur(e))}}}
+function panneau(html){const d=document.createElement('dialog');d.innerHTML=html;document.body.append(d);d.onclose=()=>d.remove();d.showModal();return d}
+function exiger(){if(dir||!cx.refresh||!window.showDirectoryPicker||$('oblig'))return;
+ const d=panneau('<div id="oblig"><h3>Choisissez un dossier</h3><p>Vos factures y seront enregistrées.</p><button class="p">Choisir le dossier</button></div>');
+ d.oncancel=e=>e.preventDefault();d.onclose=()=>{d.remove();if(!dir)exiger()};
+ d.querySelector('button').onclick=async()=>{await dossier();if(dir)d.close()}}
+async function voirDossier(){const d=panneau(`<h3>Dossier des factures</h3><p>${dir?'Dossier actuel : <b>'+esc(dir.name)+'</b>':'Aucun dossier choisi'}</p><ul id="fic" style="max-height:200px;overflow:auto"></ul><button class="p" id="ch">Changer de dossier</button> <button id="voir">Voir les fichiers</button> <button id="fe">Fermer</button>`);
+ $('fe').onclick=()=>d.close();$('ch').onclick=async()=>{d.close();await dossier()};
+ $('voir').onclick=async()=>{try{if(!await acces())return;const n=[];for await(const k of dir.keys())n.push(k);$('fic').innerHTML=n.sort().map(x=>'<li>'+esc(x)+'</li>').join('')||'<li>Dossier vide</li>'}catch(e){alert('Dossier inaccessible : choisissez-le à nouveau.')}}}
 function listes(){$('dc').innerHTML=db.clients.map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
@@ -206,6 +214,6 @@ function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et
 <p>TVA %<input type="number" id="t" value="${s.tva}">Timbre fiscal (DT)<input type="number" step="0.001" id="ti" value="${s.timbre}"></p><button class="p" onclick="sauverR()">Enregistrer</button>`;
  $('lg').onchange=e=>{if(!e.target.files[0])return;const r=new FileReader();r.onload=()=>{db.set.logo=r.result;db.set.maj=Date.now();local();$('status').textContent='Image ajoutée';const v=$('e').value;db.set.entete=v;reglages()};r.readAsDataURL(e.target.files[0])}}
 async function sauverR(){Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
-idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'Aucun dossier choisi')});
+idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'');exiger()});
 listes();liste();if(!cx.refresh)ecran();else enligne().then(chargerProfil);
 </script></body></html>
