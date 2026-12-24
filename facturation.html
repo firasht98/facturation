@@ -12,8 +12,8 @@ input,textarea,select{font:inherit;padding:6px;border:1px solid #aab6be;border-r
 table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6d808c;padding:5px;text-align:left}th{background:#dde7ec}
 .n{text-align:right;white-space:nowrap}pre{font:inherit;white-space:pre-wrap;margin:0}
 #logo,.logo{max-height:90px;max-width:100%}#status{color:#fff;margin-left:auto}
-.tot{width:300px;margin-left:auto}
-@media print{@page{size:A4;margin:10mm}body{background:#fff}nav,.no{display:none!important}.sheet{margin:0;padding:0;max-width:none}tr{break-inside:avoid}input{border:0;padding:0}}
+.tot{width:300px;margin-left:auto}.bande,.pied{display:block;width:100%}.pied{margin-top:16px}
+@media print{main.sheet{display:flex;flex-direction:column;min-height:270mm}.pied{margin-top:auto}@page{size:A4;margin:10mm}body{background:#fff}nav,.no{display:none!important}.sheet{margin:0;padding:0;max-width:none}tr{break-inside:avoid}input{border:0;padding:0}}
 </style></head><body>
 <nav>
 <button class="p" onclick="nouvelle()">Créer une facture</button>
@@ -119,7 +119,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=12;
+const VERSION=13;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
@@ -184,13 +184,33 @@ function quitter(){cur=null;window.close();setTimeout(()=>{liste();msg('Vous pou
 function fermer(){if(!modifie())return quitter();
  const d=panneau('<h3>Enregistrer la facture avant de fermer ?</h3><p><button class="p" id="fo">Oui</button> <button id="fn">Non</button> <button id="fa">Annuler</button></p>');
  $('fo').onclick=async()=>{d.close();if(await enregistrer())quitter()};$('fn').onclick=()=>{d.close();quitter()};$('fa').onclick=()=>d.close()}
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+const charger=src=>new Promise((ok,non)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>{e.remove();non(Error('connexion internet nécessaire'))};document.head.append(e)});
+async function importer(fichier){if(!fichier)return;
+ try{if(!window.pdfjsLib)await charger(PDFJS+'pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';
+  const page=await(await pdfjsLib.getDocument({data:await fichier.arrayBuffer(),isEvalSupported:false}).promise).getPage(1);
+  const vp=page.getViewport({scale:1400/page.getViewport({scale:1}).width}),c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);await page.render({canvasContext:g,viewport:vp}).promise;decouper(c)}
+ catch(e){alert('Lecture du PDF impossible : '+e.message)}}
+function decouper(c){const W=c.width,H=c.height,px=c.getContext('2d').getImageData(0,0,W,H).data;
+ const vide=y=>{for(let x=0;x<W;x+=3){const i=(y*W+x)*4;if(px[i]+px[i+1]+px[i+2]<700)return false}return true};
+ // proposition : le premier bloc depuis le bord, jusqu'au premier grand espace blanc
+ const bloc=(depart,pas,max)=>{let vu=false,blanc=0,fin=0;for(let k=0;k<H*max;k++){if(vide(depart+pas*k)){if(vu&&++blanc>H*.02)break}else{vu=true;blanc=0;fin=k}}return vu?Math.ceil((fin+8)*100/H):0};
+ const d=panneau(`<h3>Vérifiez le découpage</h3><canvas id="ap" style="height:55vh;display:block;margin:auto;border:1px solid #999"></canvas>
+<p>En-tête<input type="range" id="th" min="0" max="45" value="${bloc(0,1,.4)}">Pied de page<input type="range" id="tp" min="0" max="30" value="${bloc(H-1,-1,.25)}"></p><button class="p" id="val">Utiliser</button> <button id="ann">Annuler</button>`);
+ const a=$('ap');a.width=W;a.height=H;const g=a.getContext('2d'),hh=()=>Math.round(H*$('th').value/100),hp=()=>Math.round(H*$('tp').value/100);
+ const dessiner=()=>{g.drawImage(c,0,0);g.fillStyle='rgba(242,124,24,.3)';g.fillRect(0,0,W,hh());g.fillRect(0,H-hp(),W,hp())};
+ const extrait=(y,h)=>{if(!h)return'';const x=document.createElement('canvas');x.width=W;x.height=h;x.getContext('2d').drawImage(c,0,y,W,h,0,0,W,h);return x.toDataURL('image/jpeg',.85)};
+ $('th').oninput=$('tp').oninput=dessiner;dessiner();$('ann').onclick=()=>d.close();
+ $('val').onclick=async()=>{const h=extrait(0,hh()),p=extrait(H-hp(),hp());d.close();
+  Object.assign(db.set,{logo:h||db.set.logo,bande:h?true:db.set.bande,entete:h?'':db.set.entete,pied:p,maj:Date.now()});local();reglages();await sync();msg('En-tête et pied de page enregistrés')}}
 function listes(){$('dc').innerHTML=db.clients.map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
 async function nouvelle(){const etat=await sync();if(etat)alert('Attention'+etat+'. Le numéro peut exister déjà sur un autre PC.');const an=new Date().getFullYear();
  const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(an+'-')).map(x=>+x.num.split('-')[1]))+1;
  cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:[{nom:'',q:1,pu:0}],tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form();marquer()}
-function head(x){return `<div class="row"><div>${db.set.logo?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
+function head(x){const b=db.set.logo&&db.set.bande;return (b?`<img class="bande" src="${db.set.logo}">`:'')+`<div class="row"><div>${db.set.logo&&!b?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
 function form(){const c=cur.client;
  $('main').innerHTML=head(cur)+`<div><h2>Facture N° ${cur.num}</h2>Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
 <div class="row"><div>Client (choisir ou taper un nouveau)<input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div>
@@ -202,6 +222,7 @@ ${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange
 <td class="n">${f(l.q*l.pu)}</td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
 <button class="no" onclick="cur.lignes.push({nom:'',q:1,pu:0});form()">Ajouter un article</button>
 ${totaux(cur)}
+${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
 <p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button></p>`}
 function client(v){const k=db.clients.find(c=>c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
 function ligne(i,k,v){const l=cur.lignes[i];l[k]=k==='nom'?v.trim():+v;
@@ -239,9 +260,10 @@ async function imprimer(){if(await enregistrer()){document.title='Facture_'+cur.
 function liste(){cur=null;$('main').innerHTML='<h2>Factures</h2>'+(db.factures.length?'<table><tr><th>N°</th><th>Date</th><th>Client</th><th>TTC</th></tr>'+[...db.factures].sort((a,b)=>b.num.localeCompare(a.num)).map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td><td class="n">${f(calc(x).ttc)}</td></tr>`).join('')+'</table>':'<p>Aucune facture. Commencez par « En-tête et réglages », choisissez le dossier, puis « Créer une facture ».</p>')}
 function ouvrir(n){cur=JSON.parse(JSON.stringify(db.factures.find(x=>cle(x)===n)));form();marquer()}
 function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et réglages</h2>En-tête<textarea rows="6" id="e">${esc(s.entete)}</textarea>
-<p>Logo ou image d’en-tête<input type="file" accept="image/*" id="lg"></p>${s.logo?`<img class="logo" src="${s.logo}"><br><button onclick="db.set.logo='';db.set.maj=Date.now();local();reglages()">Retirer l’image</button>`:''}
+<p>Logo ou image d’en-tête<input type="file" accept="image/*" id="lg"></p>${s.logo?`<img class="logo" src="${s.logo}"><br><button onclick="db.set.logo='';db.set.bande=false;db.set.maj=Date.now();local();reglages()">Retirer l’image</button>`:''}
+<p><b>Reprendre l'en-tête et le pied de page d'une ancienne facture (PDF)</b><input type="file" accept="application/pdf" onchange="importer(this.files[0])"></p>${db.set.pied?`<img class="pied" src="${db.set.pied}"><button onclick="db.set.pied='';db.set.maj=Date.now();local();reglages()">Retirer le pied de page</button>`:''}
 <p>TVA %<input type="number" id="t" value="${s.tva}">Timbre fiscal (DT)<input type="number" step="0.001" id="ti" value="${s.timbre}"></p><button class="p" onclick="sauverR()">Enregistrer</button>`;
- $('lg').onchange=e=>{if(!e.target.files[0])return;const r=new FileReader();r.onload=()=>{db.set.logo=r.result;db.set.maj=Date.now();local();$('status').textContent='Image ajoutée';const v=$('e').value;db.set.entete=v;reglages()};r.readAsDataURL(e.target.files[0])}}
+ $('lg').onchange=e=>{if(!e.target.files[0])return;const r=new FileReader();r.onload=()=>{db.set.logo=r.result;db.set.bande=false;db.set.maj=Date.now();local();$('status').textContent='Image ajoutée';const v=$('e').value;db.set.entete=v;reglages()};r.readAsDataURL(e.target.files[0])}}
 async function sauverR(){Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
 idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'');exiger()});
 listes();liste();if(!cx.refresh)ecran();else enligne().then(chargerProfil);
