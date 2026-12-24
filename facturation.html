@@ -128,7 +128,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=16;
+const VERSION=17;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
@@ -156,12 +156,14 @@ if(rappel.n>0){rappel.n--;localStorage.factuRappel=JSON.stringify(rappel)}
 const peutRappeler=()=>!refus&&!(rappel.n>0)&&!(Date.now()<rappel.h);
 function plusTard(x){rappel=x;localStorage.factuRappel=JSON.stringify(x)}
 function proposer(){if($('offre'))return;
- const d=panneau(`<div id="offre"><h3>Nouvelle mise à jour disponible</h3><p>Voulez-vous l’installer ? La facture en cours sera enregistrée.</p>
-<p id="c"><button class="p" id="oui">Oui</button> <button id="non">Non</button> <button id="tard">Me rappeler plus tard</button></p></div>`);
- $('oui').onclick=()=>{d.close();installer()};$('non').onclick=()=>{refus=true;d.close()};
- $('tard').onclick=()=>{$('c').innerHTML='<button id="h">Dans 1 heure</button> <button id="o">Dans 2 ouvertures</button>';
-  $('h').onclick=()=>{plusTard({h:Date.now()+3600000});setTimeout(verifier,3601000);d.close()};
-  $('o').onclick=()=>{plusTard({n:2});d.close()}}}
+ const d=panneau(`<div id="offre"><h3>Nouvelle mise à jour disponible</h3>
+<p id="c"><button class="p" id="oui">Enregistrer et redémarrer</button> <button id="tard">Plus tard</button></p></div>`);
+ d.oncancel=e=>e.preventDefault();
+ $('oui').onclick=()=>{d.close();installer()};
+ $('tard').onclick=()=>{$('c').innerHTML='<button id="h1">Dans 1 heure</button> <button id="h2">Dans 2 heures</button> <button id="po">À la prochaine ouverture</button>';
+  const dans=h=>{plusTard({h:Date.now()+h*3600000});setTimeout(verifier,h*3600000+1000);d.close()};
+  $('h1').onclick=()=>dans(1);$('h2').onclick=()=>dans(2);
+  $('po').onclick=()=>{plusTard({});refus=true;d.close()}}}
 // la nouvelle fenêtre signale son ouverture : l'ancienne se ferme
 let attente=false;
 addEventListener('storage',e=>{if(e.key==='factuOuvert'&&attente){attente=false;window.close()}});
