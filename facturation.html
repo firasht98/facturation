@@ -76,22 +76,45 @@ async function enligne(){if(!cx.refresh)return'';
  catch(e){return' : NON synchronisé en ligne ('+e.message+')'}}
 async function sync(){if(dir)try{await acces()}catch(e){}
  const e=await enligne(),d=dir?await copie():'';return e+d}
-function ecran(){cur=null;document.querySelector('nav').style.display='none';
- const conf=FB.key&&FB.url?'':`Clé API Firebase<input id="k" value="${esc(cx.key)}">Adresse de la base (databaseURL)<input id="u" value="${esc(cx.url)}">`;
- $('main').innerHTML=`<h2>Facturation</h2>${conf}E-mail<input id="m" type="email" value="${esc(cx.mail)}">Mot de passe (6 caractères minimum)<input id="pw" type="password" value="${esc(cx.mdp)}">
-<p><label><input type="checkbox" id="sm" style="width:auto" ${cx.mdp?'checked':''}> Enregistrer le mot de passe sur ce PC</label><br><label><input type="checkbox" style="width:auto" onchange="$('pw').type=this.checked?'text':'password'"> Afficher le mot de passe</label></p>
-<p><button class="p" onclick="entrer('signInWithPassword')">Se connecter</button> <button onclick="entrer('signUp')">S'inscrire</button></p>`}
-async function entrer(action){Object.assign(cx,{key:FB.key||$('k').value.trim(),url:(FB.url||$('u').value.trim()).replace(/\/$/,''),mail:$('m').value.trim()});garder();
- if(!cx.key||!cx.url.startsWith('https://'))return alert('Renseignez la clé API et l’adresse de la base.');
- try{const j=await http('https://identitytoolkit.googleapis.com/v1/accounts:'+action+'?key='+cx.key,{method:'POST',body:JSON.stringify({email:cx.mail,password:$('pw').value,returnSecureToken:true})});
+const auth=(action,corps)=>http('https://identitytoolkit.googleapis.com/v1/accounts:'+action+'?key='+FB.key,{method:'POST',headers:{'Content-Type':'application/json','X-Firebase-Locale':'fr'},body:JSON.stringify(corps)});
+const base=(chemin,token)=>FB.url+'/'+chemin+'.json'+(token?'?auth='+token:'');
+const erreur=e=>({EMAIL_EXISTS:'cet e-mail a déjà un compte',INVALID_LOGIN_CREDENTIALS:'identifiants incorrects',INVALID_EMAIL:'e-mail invalide',TOO_MANY_ATTEMPTS_TRY_LATER:'trop d’essais, réessayez plus tard'}[e.message]||e.message);
+function ecran(inscription){cur=null;document.querySelector('nav').style.display='none';
+ const oeil=`<p><label><input type="checkbox" style="width:auto" onchange="$('pw').type=this.checked?'text':'password'"> Afficher le mot de passe</label></p>`;
+ $('main').innerHTML=inscription?`<h2>Créer un compte</h2>Nom d'utilisateur (3 à 20 : lettres, chiffres, - ou _)<input id="ps">Numéro de téléphone<input id="tel" type="tel">E-mail<input id="m" type="email">Mot de passe (6 caractères minimum)<input id="pw" type="password">${oeil}
+<p><button class="p" id="ok" onclick="inscrire()">S'inscrire</button> <button onclick="ecran()">Retour</button></p>`:
+ `<h2>Se connecter</h2>E-mail ou nom d'utilisateur<input id="m" value="${esc(cx.mail)}">Mot de passe<input id="pw" type="password" value="${esc(cx.mdp)}">${oeil}
+<p><label><input type="checkbox" id="sm" style="width:auto" ${cx.mdp?'checked':''}> Enregistrer le mot de passe sur ce PC</label></p>
+<p><button class="p" onclick="entrer()">Se connecter</button> <button onclick="ecran(true)">S'inscrire</button> <button onclick="oubli()">Mot de passe oublié</button></p>`}
+async function adresse(v){v=v.trim().toLowerCase();if(v.includes('@'))return v;
+ const e=/^[a-z0-9_-]{3,20}$/.test(v)&&await http(base('pseudos/'+v));if(!e)throw Error('nom d’utilisateur inconnu');return e}
+async function inscrire(){const pseudo=$('ps').value.trim().toLowerCase(),tel=$('tel').value.trim(),email=$('m').value.trim().toLowerCase(),password=$('pw').value;
+ if(!/^[a-z0-9_-]{3,20}$/.test(pseudo))return alert('Nom d’utilisateur : 3 à 20 lettres, chiffres, - ou _ (sans espace).');
+ if(!/^\+?[0-9 ]{8,16}$/.test(tel))return alert('Numéro de téléphone invalide.');
+ if(!email.includes('@')||password.length<6)return alert('Vérifiez l’e-mail et le mot de passe (6 caractères minimum).');
+ $('ok').disabled=true;let t='';
+ try{if(await http(base('pseudos/'+pseudo)))throw Error('ce nom d’utilisateur est déjà pris');
+  const j=await auth('signUp',{email,password,returnSecureToken:true});t=j.idToken;
+  await http(base('pseudos/'+pseudo,t),{method:'PUT',body:JSON.stringify(email)});
+  // copie pour le propriétaire : jamais le mot de passe
+  await http(base('comptes/'+j.localId,t),{method:'PUT',body:JSON.stringify({pseudo,email,tel,date:new Date().toISOString()})})}
+ catch(e){if(t)try{await auth('delete',{idToken:t})}catch(x){}$('ok').disabled=false;return alert('Inscription impossible : '+erreur(e))}
+ let envoi='Un e-mail de confirmation a été envoyé à '+email+'. Cliquez sur son lien (voir aussi les spams), puis connectez-vous.';
+ try{await auth('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:t})}catch(e){envoi='Compte créé. L’e-mail n’est pas parti : essayez de vous connecter pour le renvoyer.'}
+ cx.mail=email;cx.mdp='';garder();ecran();alert(envoi+'\nVotre nom d’utilisateur : '+pseudo)}
+async function oubli(){try{await auth('sendOobCode',{requestType:'PASSWORD_RESET',email:await adresse($('m').value)});alert('Si ce compte existe, un e-mail de réinitialisation a été envoyé.')}catch(e){alert('Impossible : '+erreur(e))}}
+async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
+ try{const email=await adresse($('m').value),j=await auth('signInWithPassword',{email,password,returnSecureToken:true});
+  const info=await auth('lookup',{idToken:j.idToken});
+  if(!info.users[0].emailVerified){if(confirm('E-mail non confirmé. Renvoyer le lien de confirmation ?'))await auth('sendOobCode',{requestType:'VERIFY_EMAIL',idToken:j.idToken});return}
   // un autre compte sur ce PC : ses données restent séparées
   if(db.uid&&db.uid!==j.localId){localStorage['factu_'+db.uid]=JSON.stringify(db);
    db=JSON.parse(localStorage['factu_'+j.localId]||'null')||{set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};dir=null;await idb('readwrite',0)}
-  cx.mdp=$('sm').checked?$('pw').value:'';db.uid=j.localId;Object.assign(cx,{uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
- catch(e){return alert('Impossible : '+e.message)}
+  db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
+ catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();msg(cx.mail+e)}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=3;
+const VERSION=4;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
