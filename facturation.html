@@ -23,10 +23,12 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <nav>
 <button class="p" onclick="nouvelle()">Créer une facture</button>
 <button onclick="sync().then(e=>{liste();if(e)msg(e)})">Factures</button>
+<button onclick="nouveauDevis()">Devis</button>
 <button onclick="nouveauBL()">Bon de livraison</button>
 <button onclick="gerer('clients')">Clients</button>
 <button onclick="gerer('articles')">Articles</button>
 <button onclick="sync().then(historique)">Historique</button>
+<button onclick="sync().then(pageAchats)">Achats et bilan</button>
 <button onclick="reglages()">En-tête et réglages</button>
 <span id="status"></span>
 <button onclick="fermer()">Fermer</button>
@@ -69,7 +71,7 @@ async function dossier(){
 const uni=(a,b,k)=>{const m=new Map();for(const x of[...(a||[]),...(b||[])]){const c=k(x),o=m.get(c);if(!o||(x.maj||0)>=(o.maj||0))m.set(c,x)}return[...m.values()]};
 const cle=x=>x.id||x.num;
 function fusionner(d){if((d.set.maj||0)>(db.set.maj||0)||(!db.set.maj&&!db.factures.length))db.set=d.set;
- db.clients=uni(d.clients,db.clients,x=>x.nom);db.articles=uni(d.articles,db.articles,x=>x.nom);db.factures=uni(d.factures,db.factures,cle);db.histo=uni(d.histo,db.histo,x=>x.id).sort((a,b)=>a.maj-b.maj).slice(-500)}
+ db.clients=uni(d.clients,db.clients,x=>x.nom);db.articles=uni(d.articles,db.articles,x=>x.nom);db.factures=uni(d.factures,db.factures,cle);db.quota=db.quota||{};for(const m in d.quota||{})db.quota[m]=[...new Set([...d.quota[m],...(db.quota[m]||[])])];db.achats=uni(d.achats,db.achats,x=>x.id);db.histo=uni(d.histo,db.histo,x=>x.id).sort((a,b)=>a.maj-b.maj).slice(-500)}
 async function lire(){if(!dir)return' : aucun dossier choisi';
  try{if(!await acces())return' : accès au dossier refusé';let t='';
   try{t=await(await(await dir.getFileHandle('data.json')).getFile()).text()}catch(e){if(e.name!=='NotFoundError')throw e}
@@ -126,13 +128,14 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
   // un autre compte sur ce PC : ses données restent séparées
   if(db.uid&&db.uid!==j.localId){localStorage['factu_'+db.uid]=JSON.stringify(db);
    db=JSON.parse(localStorage['factu_'+j.localId]||'null')||{set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};dir=null;await idb('readwrite',0)}
-  delete cx.fin;db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
+  delete cx.fin;delete cx.majOff;delete cx.bonus;db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=18;
+const VERSION=24;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
+ if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
  try{const t=await(await fetch(MAJ+'?t='+Date.now(),{cache:'no-store'})).text(),v=+(t.match(/const VERSION=(\d+);/)||[])[1];
   if(!v)throw 0;const neuf=v>VERSION;$('maj').style.display=neuf?'':'none';dispo=neuf;profil();
@@ -219,7 +222,7 @@ function decouper(c){const W=c.width,H=c.height,px=c.getContext('2d').getImageDa
   Object.assign(db.set,{logo:h||db.set.logo,bande:h?true:db.set.bande,entete:h?'':db.set.entete,pied:p,maj:Date.now()});noter('En-tête et pied de page repris d’un PDF');local();reglages();await sync();msg('En-tête et pied de page enregistrés')}}
 const CHAMPS={clients:[['nom','Nom'],['tel','Téléphone'],['adr','Adresse'],['mf','Matricule fiscal']],articles:[['nom','Désignation'],['pu','P.U. HT']]};
 function gerer(t){cur=null;const art=t==='articles',ch=CHAMPS[t];
- const prix=nom=>[...new Set(db.factures.filter(x=>x.type!=='bl').flatMap(x=>x.lignes).filter(l=>l.nom===nom).map(l=>f(l.pu)))].join(' · ');
+ const prix=nom=>[...new Set(db.factures.filter(x=>!x.type).flatMap(x=>x.lignes).filter(l=>l.nom===nom).map(l=>f(l.pu)))].join(' · ');
  const l=db[t].filter(x=>!x.suppr).sort((a,b)=>a.nom.localeCompare(b.nom));
  $('main').innerHTML=`<h2>${art?'Mes articles':'Mes clients'} (${l.length})</h2><p><button class="p" id="plus">${art?'Ajouter un article':'Ajouter un client'}</button></p><input id="q" placeholder="Rechercher…">
 <table><tr>${ch.map(c=>'<th>'+c[1]+'</th>').join('')}${art?'<th>Prix déjà facturés</th>':''}<th width="170"></th></tr>${l.map((x,i)=>`<tr class="el">${ch.map(c=>`<td>${esc(c[0]==='pu'?f(x.pu):x[c[0]])}</td>`).join('')}${art?'<td>'+prix(x.nom)+'</td>':''}<td><button data-m="${i}">Modifier</button> <button data-s="${i}">Supprimer</button></td></tr>`).join('')}</table>`;
@@ -236,7 +239,7 @@ function fiche(t,x){const ch=CHAMPS[t],d=panneau(`<h3>${x?'Modifier':'Ajouter'}<
 // une suppression est gardée comme marque, pour que la synchronisation ne la fasse pas revenir
 async function changer(t,elements){const quoi=t==='clients'?'Client':'Article';elements.forEach(x=>noter(quoi+' « '+x.nom+' » : '+(x.suppr?'suppression':db[t].some(y=>!y.suppr&&y.nom===x.nom)?'modification':'ajout')));db[t]=uni(db[t],elements,x=>x.nom);local();listes();gerer(t);const e=await sync();msg('Enregistré'+e)}
 function noter(txt){db.histo=[...(db.histo||[]),{id:crypto.randomUUID(),maj:Date.now(),txt}].slice(-500)}
-const titreDoc=()=>(cur.type==='bl'?'Bon de livraison ':'Facture ')+cur.num+' ('+cur.client.nom+')';
+const titreDoc=()=>(cur.type==='bl'?'Bon de livraison ':cur.type==='dv'?'Devis ':'Facture ')+cur.num+' ('+cur.client.nom+')';
 function historique(){cur=null;const l=[...(db.histo||[])].reverse();
  $('main').innerHTML=`<h2>Historique</h2><input id="q" placeholder="Rechercher (client, numéro, date…)">${l.length?'<table><tr><th width="170">Date et heure</th><th>Action</th></tr>'+l.map(x=>`<tr class="el"><td>${new Date(x.maj).toLocaleString('fr-FR')}</td><td>${esc(x.txt)}</td></tr>`).join('')+'</table>':'<p>Aucune action pour le moment.</p>'}`;
  $('q').oninput=e=>document.querySelectorAll('tr.el').forEach(tr=>tr.style.display=tr.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none')}
@@ -245,11 +248,45 @@ function actif(){cx.vu=Math.max(cx.vu||0,Date.now());garder();return !!cx.fin&&c
 const aboTexte=()=>!cx.fin?'Abonnement : connectez-vous à internet pour le vérifier.':actif()?'Votre abonnement est valable jusqu’au '+quand(cx.fin):'Abonnement terminé le '+quand(cx.fin)+'. Contactez le vendeur pour réactiver l’accès.';
 async function chargerAbo(){try{const u=base('abonnements/'+cx.uid,cx.token);let a=await http(u);
  if(!a){await http(u,{method:'PUT',body:JSON.stringify({debut:{'.sv':'timestamp'}})});a=await http(u)}
- cx.fin=a.fin??a.debut+DOUZE_H;cx.vu=Date.now();garder();if($('abo'))$('abo').textContent=aboTexte()}catch(e){}}
+ cx.fin=a.fin??a.debut+DOUZE_H;cx.majOff=a.maj===false;cx.bonus=a.bonus||{};if(cx.majOff){dispo=false;$('maj').style.display='none';profil()}cx.vu=Date.now();garder();if($('abo'))$('abo').textContent=aboTexte()}catch(e){}}
 function accueil(){document.getElementById('intro')?.remove();const d=document.createElement('div');d.id='intro';d.className='no';d.style.animationDelay='4s';
  d.innerHTML=`<div style="text-align:center;color:#fff;padding:20px"><img src="${document.querySelector('link[rel=icon]').href}"><h2>Bienvenue ${esc(cx.pseudo||(cx.mail||'').split('@')[0])}</h2><p id="abo">${esc(aboTexte())}</p></div>`;
  document.body.append(d);setTimeout(()=>d.remove(),4600)}
 function bloque(){panneau('<h3>Abonnement terminé</h3><p>Vous ne pouvez plus créer de nouveaux documents. Vos données sont conservées.<br><b>Contactez le vendeur</b> pour réactiver l’accès.</p><form method="dialog"><button class="p">OK</button></form>')}
+const nombre=t=>{t=t.replace(/\s/g,'');const i=Math.max(t.lastIndexOf(','),t.lastIndexOf('.'));return+(t.slice(0,i).replace(/[.,]/g,'')+'.'+t.slice(i+1))};
+const montants=t=>(t.match(/\d{1,3}(?:[ .]\d{3})+[.,]\d{2,3}|\d+[.,]\d{2,3}/g)||[]).map(nombre);
+// propositions seulement : l'utilisateur vérifie avant d'enregistrer
+function analyser(t){const l=t.split('\n').map(x=>x.trim()).filter(Boolean),ligne=re=>montants([...l].reverse().find(x=>re.test(x)&&montants(x).length)||'').pop();
+ const d=t.match(/\b(\d{2})[\/.-](\d{2})[\/.-](20\d{2})\b/);
+ return{four:l.find(x=>/[A-Za-z]{3}/.test(x))||'',num:(t.match(/facture\s*(?:n[°o.º]*)?\s*:?\s*([A-Z0-9\/-]*\d[A-Z0-9\/-]*)/i)||[])[1]||'',date:d?d[3]+'-'+d[2]+'-'+d[1]:'',
+  ttc:ligne(/net\s*[àa]\s*payer|t\.?\s*t\.?\s*c/i)??Math.max(0,...montants(t)),tva:ligne(/t\.?v\.?a/i)??0}}
+async function scanner(fichier){if(!fichier)return;const att=panneau('<h3>Lecture de la facture…</h3><p>Cela peut prendre une minute.</p>');
+ try{const c=document.createElement('canvas'),g=c.getContext('2d');
+  if(fichier.type==='application/pdf'){if(!window.pdfjsLib)await charger(PDFJS+'pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';
+   const p=await(await pdfjsLib.getDocument({data:await fichier.arrayBuffer(),isEvalSupported:false}).promise).getPage(1),vp=p.getViewport({scale:2000/p.getViewport({scale:1}).width});
+   c.width=vp.width;c.height=vp.height;g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);await p.render({canvasContext:g,viewport:vp}).promise}
+  else{const im=await createImageBitmap(fichier),k=Math.min(1,2000/im.width);c.width=im.width*k;c.height=im.height*k;g.drawImage(im,0,0,c.width,c.height)}
+  if(!window.Tesseract)await charger('https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js');
+  const w=await Tesseract.createWorker('fra'),{data}=await w.recognize(c);await w.terminate();att.close();ficheAchat(analyser(data.text),c)}
+ catch(e){att.close();alert('Lecture impossible ('+(e.message||e)+'). Saisissez la facture à la main.');ficheAchat({})}}
+function ficheAchat(a,c){const champ=(k,n,t,v)=>`${n}<input id="a_${k}" type="${t}" step="0.001" value="${esc(v)}">`;
+ const d=panneau(`<h3>Facture d'achat — vérifiez les valeurs</h3>${c?`<div style="max-height:35vh;overflow:auto"><img style="width:100%" src="${c.toDataURL('image/jpeg',.8)}"></div>`:''}${champ('four','Fournisseur','text',a.four)}${champ('num','N° facture','text',a.num)}${champ('date','Date','date',a.date||new Date().toLocaleDateString('fr-CA'))}${champ('ttc','Total TTC (DT)','number',a.ttc||'')}${champ('tva','dont TVA (DT)','number',a.tva||0)}<p><button class="p" id="aok">Enregistrer</button> <button id="ano">Annuler</button></p>`);
+ $('ano').onclick=()=>d.close();
+ $('aok').onclick=async()=>{const n={id:crypto.randomUUID(),maj:Date.now()};for(const k of['four','num','date','ttc','tva'])n[k]=$('a_'+k).value.trim();n.ttc=+n.ttc;n.tva=+n.tva;
+  if(!n.four||!n.date||!(n.ttc>0))return alert('Fournisseur, date et total sont obligatoires.');
+  if((db.achats||[]).some(x=>!x.suppr&&x.num&&x.num===n.num&&x.four===n.four)&&!confirm('Cette facture semble déjà saisie. L’ajouter quand même ?'))return;
+  const ok=await acces();d.close();db.achats=[...(db.achats||[]),n];noter('Achat '+n.four+' : '+f(n.ttc)+' DT');local();
+  if(ok&&c)c.toBlob(async b=>{try{await ecrire(dir,'Achat_'+n.date+'_'+n.id.slice(0,6)+'.jpg',b)}catch(e){msg('Scan non enregistré dans le dossier')}},'image/jpeg',.8);
+  pageAchats();await sync()}}
+function pageAchats(){cur=null;const l=(db.achats||[]).filter(x=>!x.suppr).sort((a,b)=>b.date.localeCompare(a.date)),m={};
+ const aj=(d,i,v)=>{const k=d.slice(0,7);(m[k]=m[k]||[0,0])[i]+=v};
+ db.factures.filter(x=>!x.type&&!x.annulee).forEach(x=>aj(x.date,0,calc(x).ttc));l.forEach(x=>aj(x.date,1,x.ttc));
+ const tot=Object.values(m).reduce((a,v)=>[a[0]+v[0],a[1]+v[1]],[0,0]),lig=(n,v,t)=>`<tr><${t}>${n}</${t}><${t} class="n">${f(v[0])}</${t}><${t} class="n">${f(v[1])}</${t}><${t} class="n">${f(v[0]-v[1])}</${t}></tr>`;
+ $('main').innerHTML=`<h2>Bilan (DT)</h2><table><tr><th>Mois</th><th>Entrées (ventes)</th><th>Sorties (achats)</th><th>Différence</th></tr>${Object.keys(m).sort().reverse().map(k=>lig(k,m[k],'td')).join('')}${lig('Total',tot,'th')}</table>
+<h2>Factures d'achat</h2><p><label><b>Scanner (photo ou PDF)</b><input type="file" accept="image/*,application/pdf" id="scan"></label> <button id="main_a">Saisir à la main</button></p>
+<table><tr><th>Date</th><th>Fournisseur</th><th>N°</th><th>TTC</th><th></th></tr>${l.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.four)}</td><td>${esc(x.num)}</td><td class="n">${f(x.ttc)}</td><td><button data-s="${esc(x.id)}">Supprimer</button></td></tr>`).join('')}</table>`;
+ $('scan').onchange=e=>scanner(e.target.files[0]);$('main_a').onclick=()=>ficheAchat({});
+ document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{const x=db.achats.find(a=>a.id===b.dataset.s);if(!confirm('Supprimer cet achat ?'))return;x.suppr=true;x.maj=Date.now();noter('Achat '+x.four+' : suppression');local();pageAchats();await sync()})}
 function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.filter(a=>!a.suppr).map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
@@ -257,27 +294,61 @@ async function nouvelle(){await enligne();if(!actif()){bloque();return false}con
  const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(an+'-')).map(x=>+x.num.split('-')[1]))+1;
  cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:[{nom:'',q:1,pu:0}],tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form();marquer()}
 function head(x){const b=db.set.logo&&db.set.bande;return (b?`<img class="bande" src="${db.set.logo}">`:'')+`<div class="row"><div>${db.set.logo&&!b?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
-function form(){if(cur.type==='bl')return formBL();const c=cur.client;
- $('main').innerHTML=head(cur)+`<div><h2>Facture N° ${cur.num}</h2>Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
+function form(){if(cur.type==='bl')return formBL();const c=cur.client,dv=cur.type==='dv',tv=colTva(cur),fo=!!cur.fodec;
+ const coche=(k,nom,v)=>`<label style="margin-left:16px"><input type="checkbox" style="width:auto" ${v?'checked':''} onchange="cur.${k}=this.checked;form();if('${k}'==='fodec'&&this.checked)choisirFodec()"> ${nom}</label>`;
+ const num=(i,k,v,pas)=>`<input type="number" step="${pas||'any'}" value="${v}" onchange="ligne(${i},'${k}',this.value)">`;
+ $('main').innerHTML=head(cur)+`<div><h2>${dv?'Devis':'Facture'} N° ${cur.num}</h2>Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
 <div class="row"><div>Client <span class="no">(choisir ou taper un nouveau)</span><input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div>
 <div>Adresse<input value="${esc(c.adr)}" onchange="cur.client.adr=this.value">Matricule fiscal<input value="${esc(c.mf)}" onchange="cur.client.mf=this.value"></div></div>
-<table><tr><th>Désignation</th><th width="80">Qté</th><th width="120">P.U. HT</th><th width="110">Total HT</th><th class="no" width="40"></th></tr>
-${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td>
-<td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td>
-<td><input type="number" step="0.001" value="${l.pu}" onchange="ligne(${i},'pu',this.value)"></td>
+${cur.annulee?'<h2 style="color:#c01c1c;text-align:center">FACTURE ANNULÉE</h2>':''}${cur.ref?'<p>Réf. devis : '+esc(cur.ref)+'</p>':''}
+${!cur.type&&!db.factures.some(x=>cle(x)===cle(cur))?'<p class="no"><button onclick="prendreDevis()">Importer un devis</button></p>':''}
+<div class="no" style="text-align:right">${coche('colTva','TVA',tv)}${coche('fodec','FODEC',fo)}${fo?' <button onclick="choisirFodec()">Choisir les articles FODEC</button>':''}</div>
+<table><tr><th>Désignation</th><th width="70">Qté</th><th width="100">P.U. HT</th>${fo?'<th width="90">FODEC</th>':''}${tv?'<th width="75">TVA %</th>':''}<th width="100">Total HT</th><th class="no" width="40"></th></tr>
+${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td>${num(i,'q',l.q)}</td><td>${num(i,'pu',l.pu,'0.001')}</td>
+${fo?`<td><span style="display:flex;gap:4px;align-items:center"><input class="no" type="checkbox" style="width:auto" ${l.fc?'checked':''} onchange="cur.lignes[${i}].fc=this.checked;form()">${l.fc?num(i,'tf',l.tf??1)+'%':''}</span></td>`:''}${tv?`<td>${num(i,'tva',l.tva??cur.tva)}</td>`:''}
 <td class="n">${f(l.q*l.pu)}</td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
 <button class="no" onclick="cur.lignes.push({nom:'',q:1,pu:0});form()">Ajouter un article</button>
 ${totaux(cur)}
+${dv?'<p><b>Ce devis est valable 10 jours à compter de sa date.</b></p>':''}
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
-<p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button> <button onclick="blDepuisFacture()">Créer le bon de livraison</button></p>`}
+<p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button> <button onclick="blDepuisFacture()">Créer le bon de livraison</button>${!cur.type&&!cur.annulee&&db.factures.some(x=>cle(x)===cle(cur))?' <button onclick="annulerFacture()">Annuler la facture</button>':''}</p>`}
+function choisirFodec(){const l=cur.lignes.filter(x=>x.nom);if(!l.length)return;
+ const d=panneau(`<h3>Articles soumis à la FODEC</h3>${l.map(x=>`<p><label><input type="checkbox" style="width:auto" ${x.fc?'checked':''}> ${esc(x.nom)}</label> <input type="number" step="any" value="${x.tf??1}" style="width:70px"> %</p>`).join('')}<button class="p" id="fok">Valider</button> <button id="fno">Annuler</button>`);
+ $('fno').onclick=()=>d.close();
+ $('fok').onclick=()=>{d.querySelectorAll('p').forEach((p,i)=>{const[c,t]=p.querySelectorAll('input');l[i].fc=c.checked;l[i].tf=+t.value});d.close();form()}}
+// limite : 2 factures modifiées ou annulées par mois, plus le bonus donné par l'admin
+const mois=()=>new Date().toISOString().slice(0,7);
+const sig=x=>JSON.stringify([x.date,x.client.nom,x.client.adr||'',x.client.mf||'',x.timbre,x.avecTva!==false,!!x.fodec,x.lignes.map(l=>[l.nom,l.q,l.pu,colTva(x)?l.tva??x.tva:x.tva,x.fodec&&l.fc?l.tf??1:0])]);
+async function permis(id){const m=mois(),u=db.quota?.[m]||[];if(u.includes(id))return true;
+ if(u.length>=2+(cx.bonus?.[m]||0))await chargerAbo();const reste=2+(cx.bonus?.[m]||0)-u.length;
+ if(reste<=0){alert('Limite du mois atteinte : vous ne pouvez plus modifier ni annuler de facture. Contactez le vendeur.');return false}
+ if(!confirm('Cette opération utilise 1 de vos '+reste+' modification(s) / annulation(s) restantes ce mois. Continuer ?'))return false;
+ db.quota={...db.quota,[m]:[...u,id]};return true}
+async function annulerFacture(){const x=db.factures.find(v=>cle(v)===cle(cur));if(!x||x.annulee)return;
+ if(!confirm('Annuler la facture '+x.num+' ? C’est définitif.')||!await permis(cle(x)))return;
+ x.annulee=true;x.maj=Date.now();cur=JSON.parse(JSON.stringify(x));noter(titreDoc()+' : annulation');local();form();marquer();await sync()}
+function prendreDevis(){const l=db.factures.filter(x=>x.type==='dv').sort((a,b)=>b.num.localeCompare(a.num));
+ const d=panneau(`<h3>Choisir un devis</h3>${l.map((x,i)=>`<p><button data-i="${i}">${esc(x.num)} · ${esc(x.client.nom)} · ${f(calc(x).ttc-(+x.timbre))} DT</button></p>`).join('')||'<p>Aucun devis enregistré.</p>'}<button id="fno">Annuler</button>`);
+ $('fno').onclick=()=>d.close();
+ d.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const v=JSON.parse(JSON.stringify(l[b.dataset.i]));
+  Object.assign(cur,{client:v.client,lignes:v.lignes,colTva:colTva(v),fodec:v.fodec,tva:v.tva,avecTva:v.avecTva,ref:v.num});d.close();form()})}
 function client(v){const k=db.clients.find(c=>!c.suppr&&c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
 function ligne(i,k,v){const l=cur.lignes[i];l[k]=k==='nom'?v.trim():+v;
- if(k==='nom'){const a=db.articles.find(a=>!a.suppr&&a.nom===l.nom);if(a)l.pu=a.pu}
+ if(k==='nom'){const a=db.articles.find(a=>!a.suppr&&a.nom===l.nom);if(a){l.pu=a.pu;l.fc=a.fc;l.tf=a.tf}}
  // léger délai pour que le clic sur un bouton passe avant le réaffichage
  setTimeout(form,150)}
-function calc(x){const ht=x.lignes.reduce((s,l)=>s+Math.round(l.q*l.pu*1000)/1000,0);const tva=Math.round(ht*x.tva*10)/1000;return{ht,tva,ttc:ht+tva+(+x.timbre)}}
-function totaux(x){const t=calc(x);return `<table class="tot"><tr><td>Total HT</td><td class="n">${f(t.ht)}</td></tr><tr><td>TVA ${x.tva}%</td><td class="n">${f(t.tva)}</td></tr><tr><td>Timbre fiscal</td><td class="n">${f(x.timbre)}</td></tr><tr><th>Total TTC (DT)</th><th class="n">${f(t.ttc)}</th></tr></table>
-<p>Arrêtée la présente facture à la somme de : <b>${somme(t.ttc)}</b></p>`}
+const mil=v=>Math.round(v*1000)/1000;
+// colonne TVA : un taux par ligne ; sinon le taux général, comme avant
+const colTva=x=>x.colTva??x.lignes.some(l=>l.tva!=null);
+function calc(x){let ht=0,fod=0;const taux={};
+ for(const l of x.lignes){const h=mil(l.q*l.pu),fc=x.fodec&&l.fc?h*(l.tf??1)/100:0;ht+=h;fod+=fc;
+  // la FODEC entre dans la base de la TVA
+  if(x.avecTva!==false){const t=colTva(x)?l.tva??x.tva:x.tva;taux[t]=(taux[t]||0)+(h+fc)*t/100}}
+ fod=mil(fod);const det=Object.entries(taux).map(([t,v])=>[t,mil(v)]),tva=det.reduce((a,d)=>a+d[1],0);
+ return{ht,fod,det,ttc:ht+fod+tva+(+x.timbre)}}
+function totaux(x){const t=calc(x),dv=x.type==='dv',lig=(a,v)=>`<tr><td>${a}</td><td class="n">${f(v)}</td></tr>`;
+ return `<table class="tot">${lig('Total HT',t.ht)}${x.fodec?lig('FODEC',t.fod):''}${t.det.map(d=>lig('TVA '+d[0]+'%',d[1])).join('')}${dv?'':lig('Timbre fiscal',x.timbre)}<tr><th>Total ${x.avecTva!==false?'TTC':''} (DT)</th><th class="n">${f(t.ttc)}</th></tr></table>
+<p>Arrêté${dv?' le présent devis':'e la présente facture'} à la somme de : <b>${somme(t.ttc)}</b></p>`}
 function mots(n){const u=['zéro','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize','dix-sept','dix-huit','dix-neuf'],d=['','','vingt','trente','quarante','cinquante','soixante','soixante','quatre-vingt','quatre-vingt'];
  if(n<20)return u[n];
  if(n<100){let a=n/10|0,b=n%10;if(a===7||a===9)b+=10;if(!b)return d[a]+(a===8?'s':'');return d[a]+((b===1||b===11)&&a<8?' et ':'-')+u[b]}
@@ -290,10 +361,12 @@ async function enregistrer(){
  if(!db.factures.some(x=>cle(x)===cle(cur))&&!actif()){bloque();return false}
  cur.lignes=cur.lignes.filter(l=>l.nom);
  if(!cur.client.nom||!cur.lignes.length){alert('Ajoutez un client et au moins un article.');form();return false}
+ const av=db.factures.find(x=>cle(x)===cle(cur));
+ if(!cur.type&&av&&sig(av)!==sig(cur)){if(av.annulee){alert('Une facture annulée ne peut pas être modifiée.');return false}if(!await permis(cle(cur)))return false}
  const ok=await acces();
  delete cur.neuf;
  const maj=Date.now();cur.maj=maj;db.clients=uni(db.clients,[{...db.clients.find(c=>!c.suppr&&c.nom===cur.client.nom),...cur.client,maj}],x=>x.nom);
- db.articles=uni(db.articles,cur.lignes.filter(l=>cur.type!=='bl'||!db.articles.some(a=>!a.suppr&&a.nom===l.nom)).map(l=>({nom:l.nom,pu:l.pu,maj})),x=>x.nom);
+ db.articles=uni(db.articles,cur.lignes.filter(l=>cur.type!=='bl'||!db.articles.some(a=>!a.suppr&&a.nom===l.nom)).map(l=>({...db.articles.find(a=>!a.suppr&&a.nom===l.nom),nom:l.nom,pu:l.pu,...(cur.fodec?{fc:!!l.fc,tf:l.tf??1}:{}),maj})),x=>x.nom);
  const avant=db.factures.find(x=>cle(x)===cle(cur)),net=x=>JSON.stringify({...x,maj:0});if(!avant||net(avant)!==net(cur))noter(titreDoc()+(avant?' : modification':' : création'));db.factures=uni(db.factures,[JSON.parse(JSON.stringify(cur))],cle);
  local();listes();form();marquer();
  if(!ok){msg('Facture enregistrée'+await enligne());return true}
@@ -304,17 +377,20 @@ async function enregistrer(){
   msg(nomDoc()+' enregistré dans '+dir.name+etat)}catch(e){msg('Erreur d’écriture dans le dossier')}
  return true}
 async function imprimer(){if(await enregistrer()){noter(titreDoc()+' : impression / PDF');local();document.title=nomDoc();window.print();sync();document.title='Facturation'}}
-function liste(){cur=null;const tri=t=>db.factures.filter(x=>(x.type==='bl')===t).sort((a,b)=>b.num.localeCompare(a.num));
- const table=(titre,l,bl)=>l.length?`<h2>${titre}</h2><table><tr><th>N°</th><th>Date</th><th>Client</th>${bl?'':'<th>TTC</th>'}</tr>${l.map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td>${bl?'':'<td class="n">'+f(calc(x).ttc)+'</td>'}</tr>`).join('')}</table>`:'';
- $('main').innerHTML=table('Factures',tri(false),false)+table('Bons de livraison',tri(true),true)||'<p>Aucun document. Commencez par « En-tête et réglages », puis « Créer une facture ».</p>'}
-const nomDoc=()=>cur.type==='bl'?cur.num:'Facture_'+cur.num;
+function liste(){cur=null;const tri=t=>db.factures.filter(x=>(x.type||'')===t).sort((a,b)=>b.num.localeCompare(a.num));
+ const table=(titre,l,bl)=>l.length?`<h2>${titre}</h2><table><tr><th>N°</th><th>Date</th><th>Client</th>${bl?'':'<th>TTC</th>'}</tr>${l.map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td>${bl?'':'<td class="n">'+(x.annulee?'Annulée':f(calc(x).ttc))+'</td>'}</tr>`).join('')}</table>`:'';
+ $('main').innerHTML=table('Factures',tri(''),false)+table('Devis',tri('dv'),false)+table('Bons de livraison',tri('bl'),true)||'<p>Aucun document. Commencez par « En-tête et réglages », puis « Créer une facture ».</p>'}
+const nomDoc=()=>cur.type?cur.num:'Facture_'+cur.num;
 async function nouveauBL(){if(await nouvelle()===false)return;const p='BL-'+new Date().getFullYear()+'-';
  const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(p)).map(x=>+x.num.slice(p.length)))+1;
  cur.type='bl';cur.num=p+String(n).padStart(3,'0');form();marquer()}
+async function nouveauDevis(){if(await nouvelle()===false)return;const p='DV-'+new Date().getFullYear()+'-';
+ const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(p)).map(x=>+x.num.slice(p.length)))+1;
+ cur.type='dv';cur.num=p+String(n).padStart(3,'0');cur.timbre=0;form();marquer()}
 async function blDepuisFacture(){if(!await enregistrer())return;const src=JSON.parse(JSON.stringify(cur));
  if(!actif()){bloque();return}await nouveauBL();Object.assign(cur,{client:src.client,lignes:src.lignes,ref:src.num});form()}
 function formBL(){const c=cur.client;
- $('main').innerHTML=head(cur)+`<div><h2>Bon de livraison N° ${cur.num}</h2>${cur.ref?'<p>Réf. facture : '+esc(cur.ref)+'</p>':''}Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
+ $('main').innerHTML=head(cur)+`<div><h2>Bon de livraison N° ${cur.num}</h2>${cur.ref?'<p>Réf. : '+esc(cur.ref)+'</p>':''}Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
 <div class="row"><div>Client<input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div><div>Adresse de livraison<input value="${esc(c.adr)}" onchange="cur.client.adr=this.value">Matricule fiscal<input value="${esc(c.mf)}" onchange="cur.client.mf=this.value"></div></div>
 <table><tr><th>Désignation</th><th width="120">Quantité</th><th class="no" width="40"></th></tr>${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
 <button class="no" onclick="cur.lignes.push({nom:'',q:1,pu:0});form()">Ajouter un article</button>
