@@ -20,12 +20,13 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <button onclick="sync().then(e=>{liste();if(e)msg(e)})">Factures</button>
 <button onclick="reglages()">En-tête et réglages</button>
 <span id="status"></span>
+<button onclick="fermer()">Fermer</button>
 <span style="position:relative"><button id="moi" onclick="menu()"></button>
 <span id="menu" hidden style="position:absolute;right:0;top:40px;background:#fff;padding:8px;border:1px solid #14465a;border-radius:6px;display:grid;gap:6px;min-width:250px;z-index:5">
 <button onclick="menu();voirDossier()">Dossier</button>
 <button onclick="menu();motDePasse()">Modifier le mot de passe</button>
 <button onclick="menu();verifier(true)">Vérifier les mises à jour</button>
-<button id="maj" class="p" style="display:none" onclick="installer()">Installer la mise à jour</button>
+<button id="maj" class="p" style="display:none" onclick="menu();proposer()">Installer la mise à jour</button>
 <button onclick="menu();deconnexion()">Se déconnecter</button></span></span>
 </nav>
 <main class="sheet" id="main"></main>
@@ -117,13 +118,13 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=7;
+const VERSION=9;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
  try{const t=await(await fetch(MAJ+'?t='+Date.now(),{cache:'no-store'})).text(),v=+(t.match(/const VERSION=(\d+);/)||[])[1];
   if(!v)throw 0;const neuf=v>VERSION;$('maj').style.display=neuf?'':'none';dispo=neuf;profil();
-  if(manuel)alert(neuf?'Une mise à jour est disponible : fermez puis rouvrez le logiciel.':'Vous avez la dernière version ('+VERSION+').')}
+  if(neuf){if(manuel||peutRappeler())proposer()}else if(manuel)alert('Vous avez la dernière version ('+VERSION+').')}
  catch(e){if(manuel)alert('Vérification impossible : vérifiez internet et l’adresse.')}}
 verifier();setInterval(verifier,600000);
 let dispo=false;
@@ -131,9 +132,22 @@ const menu=()=>$('menu').hidden=!$('menu').hidden;
 function profil(){$('moi').innerHTML=esc(cx.pseudo||(cx.mail||'Compte').split('@')[0])+' ▾'+(dispo?' <b style="color:#d61f1f" title="Mise à jour disponible">● Nouveau</b>':'')}
 async function chargerProfil(){profil();try{const c=cx.refresh&&await http(base('comptes/'+cx.uid,cx.token));if(c){cx.pseudo=c.pseudo;garder();profil()}}catch(e){}}
 document.addEventListener('click',e=>{if(!e.target.closest('#menu,#moi'))$('menu').hidden=true});
-function installer(){menu();if(!confirm('Enregistrez votre facture avant. Le logiciel va redémarrer. Si une question s’affiche, cliquez sur « Ouvrir ».'))return;
- attente=true;location.href='facturation:redemarrer';
+async function installer(){
+ if(cur&&(cur.client.nom||cur.lignes.some(l=>l.nom))&&!await enregistrer())return;
+ localStorage.removeItem('factuRappel');attente=true;location.href='facturation:redemarrer';
  setTimeout(()=>{if(attente)alert('Rien ne s’est ouvert ? Fermez le logiciel puis rouvrez-le (ou relancez une fois le Setup).')},20000)}
+// rappel : h = pas avant cette heure, n = nombre d'ouvertures à attendre
+let rappel={},refus=false;try{rappel=JSON.parse(localStorage.factuRappel)||{}}catch(e){}
+if(rappel.n>0){rappel.n--;localStorage.factuRappel=JSON.stringify(rappel)}
+const peutRappeler=()=>!refus&&!(rappel.n>0)&&!(Date.now()<rappel.h);
+function plusTard(x){rappel=x;localStorage.factuRappel=JSON.stringify(x)}
+function proposer(){if($('offre'))return;
+ const d=panneau(`<div id="offre"><h3>Nouvelle mise à jour disponible</h3><p>Voulez-vous l’installer ? La facture en cours sera enregistrée.</p>
+<p id="c"><button class="p" id="oui">Oui</button> <button id="non">Non</button> <button id="tard">Me rappeler plus tard</button></p></div>`);
+ $('oui').onclick=()=>{d.close();installer()};$('non').onclick=()=>{refus=true;d.close()};
+ $('tard').onclick=()=>{$('c').innerHTML='<button id="h">Dans 1 heure</button> <button id="o">Dans 2 ouvertures</button>';
+  $('h').onclick=()=>{plusTard({h:Date.now()+3600000});setTimeout(verifier,3601000);d.close()};
+  $('o').onclick=()=>{plusTard({n:2});d.close()}}}
 // la nouvelle fenêtre signale son ouverture : l'ancienne se ferme
 let attente=false;
 addEventListener('storage',e=>{if(e.key==='factuOuvert'&&attente){attente=false;window.close()}});
@@ -155,12 +169,22 @@ function exiger(){if(dir||!cx.refresh||!window.showDirectoryPicker||$('oblig'))r
 async function voirDossier(){const d=panneau(`<h3>Dossier des factures</h3><p>${dir?'Dossier actuel : <b>'+esc(dir.name)+'</b>':'Aucun dossier choisi'}</p><ul id="fic" style="max-height:200px;overflow:auto"></ul><button class="p" id="ch">Changer de dossier</button> <button id="voir">Voir les fichiers</button> <button id="fe">Fermer</button>`);
  $('fe').onclick=()=>d.close();$('ch').onclick=async()=>{d.close();await dossier()};
  $('voir').onclick=async()=>{try{if(!await acces())return;const n=[];for await(const k of dir.keys())n.push(k);$('fic').innerHTML=n.sort().map(x=>'<li>'+esc(x)+'</li>').join('')||'<li>Dossier vide</li>'}catch(e){alert('Dossier inaccessible : choisissez-le à nouveau.')}}}
+let propre='',saisi=false;
+function marquer(){propre=JSON.stringify(cur);saisi=false}
+const modifie=()=>!!cur&&(saisi||JSON.stringify(cur)!==propre);
+document.addEventListener('input',e=>{if(cur&&e.target.closest('#main'))saisi=true});
+// croix de la fenêtre : le navigateur n'autorise que son propre message
+addEventListener('beforeunload',e=>{if(modifie()){e.preventDefault();e.returnValue=''}});
+function quitter(){cur=null;window.close();setTimeout(()=>{liste();msg('Vous pouvez fermer la fenêtre.')},500)}
+function fermer(){if(!modifie())return quitter();
+ const d=panneau('<h3>Enregistrer la facture avant de fermer ?</h3><p><button class="p" id="fo">Oui</button> <button id="fn">Non</button> <button id="fa">Annuler</button></p>');
+ $('fo').onclick=async()=>{d.close();if(await enregistrer())quitter()};$('fn').onclick=()=>{d.close();quitter()};$('fa').onclick=()=>d.close()}
 function listes(){$('dc').innerHTML=db.clients.map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
 async function nouvelle(){const etat=await sync();if(etat)alert('Attention'+etat+'. Le numéro peut exister déjà sur un autre PC.');const an=new Date().getFullYear();
  const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(an+'-')).map(x=>+x.num.split('-')[1]))+1;
- cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:[{nom:'',q:1,pu:0}],tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form()}
+ cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:[{nom:'',q:1,pu:0}],tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form();marquer()}
 function head(x){return `<div class="row"><div>${db.set.logo?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
 function form(){const c=cur.client;
  $('main').innerHTML=head(cur)+`<div><h2>Facture N° ${cur.num}</h2>Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
@@ -198,7 +222,7 @@ async function enregistrer(){
  const maj=Date.now();cur.maj=maj;db.clients=uni(db.clients,[{...cur.client,maj}],x=>x.nom);
  db.articles=uni(db.articles,cur.lignes.map(l=>({nom:l.nom,pu:l.pu,maj})),x=>x.nom);
  db.factures=uni(db.factures,[JSON.parse(JSON.stringify(cur))],cle);
- local();listes();form();
+ local();listes();form();marquer();
  if(!ok){msg('Facture enregistrée'+await enligne());return true}
  try{const etat=await sync();
   const doc=$('main').cloneNode(true);doc.querySelectorAll('.no').forEach(e=>e.remove());
@@ -208,7 +232,7 @@ async function enregistrer(){
  return true}
 async function imprimer(){if(await enregistrer()){document.title='Facture_'+cur.num;window.print();document.title='Facturation'}}
 function liste(){cur=null;$('main').innerHTML='<h2>Factures</h2>'+(db.factures.length?'<table><tr><th>N°</th><th>Date</th><th>Client</th><th>TTC</th></tr>'+[...db.factures].sort((a,b)=>b.num.localeCompare(a.num)).map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td><td class="n">${f(calc(x).ttc)}</td></tr>`).join('')+'</table>':'<p>Aucune facture. Commencez par « En-tête et réglages », choisissez le dossier, puis « Créer une facture ».</p>')}
-function ouvrir(n){cur=JSON.parse(JSON.stringify(db.factures.find(x=>cle(x)===n)));form()}
+function ouvrir(n){cur=JSON.parse(JSON.stringify(db.factures.find(x=>cle(x)===n)));form();marquer()}
 function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et réglages</h2>En-tête<textarea rows="6" id="e">${esc(s.entete)}</textarea>
 <p>Logo ou image d’en-tête<input type="file" accept="image/*" id="lg"></p>${s.logo?`<img class="logo" src="${s.logo}"><br><button onclick="db.set.logo='';db.set.maj=Date.now();local();reglages()">Retirer l’image</button>`:''}
 <p>TVA %<input type="number" id="t" value="${s.tva}">Timbre fiscal (DT)<input type="number" step="0.001" id="ti" value="${s.timbre}"></p><button class="p" onclick="sauverR()">Enregistrer</button>`;
