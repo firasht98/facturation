@@ -26,6 +26,7 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <button onclick="nouveauBL()">Bon de livraison</button>
 <button onclick="gerer('clients')">Clients</button>
 <button onclick="gerer('articles')">Articles</button>
+<button onclick="sync().then(historique)">Historique</button>
 <button onclick="reglages()">En-tête et réglages</button>
 <span id="status"></span>
 <button onclick="fermer()">Fermer</button>
@@ -68,7 +69,7 @@ async function dossier(){
 const uni=(a,b,k)=>{const m=new Map();for(const x of[...(a||[]),...(b||[])]){const c=k(x),o=m.get(c);if(!o||(x.maj||0)>=(o.maj||0))m.set(c,x)}return[...m.values()]};
 const cle=x=>x.id||x.num;
 function fusionner(d){if((d.set.maj||0)>(db.set.maj||0)||(!db.set.maj&&!db.factures.length))db.set=d.set;
- db.clients=uni(d.clients,db.clients,x=>x.nom);db.articles=uni(d.articles,db.articles,x=>x.nom);db.factures=uni(d.factures,db.factures,cle)}
+ db.clients=uni(d.clients,db.clients,x=>x.nom);db.articles=uni(d.articles,db.articles,x=>x.nom);db.factures=uni(d.factures,db.factures,cle);db.histo=uni(d.histo,db.histo,x=>x.id).sort((a,b)=>a.maj-b.maj).slice(-500)}
 async function lire(){if(!dir)return' : aucun dossier choisi';
  try{if(!await acces())return' : accès au dossier refusé';let t='';
   try{t=await(await(await dir.getFileHandle('data.json')).getFile()).text()}catch(e){if(e.name!=='NotFoundError')throw e}
@@ -127,7 +128,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=15;
+const VERSION=16;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
@@ -211,7 +212,7 @@ function decouper(c){const W=c.width,H=c.height,px=c.getContext('2d').getImageDa
  const extrait=(y,h)=>{if(!h)return'';const x=document.createElement('canvas');x.width=W;x.height=h;x.getContext('2d').drawImage(c,0,y,W,h,0,0,W,h);return x.toDataURL('image/jpeg',.85)};
  $('th').oninput=$('tp').oninput=dessiner;dessiner();$('ann').onclick=()=>d.close();
  $('val').onclick=async()=>{const h=extrait(0,hh()),p=extrait(H-hp(),hp());d.close();
-  Object.assign(db.set,{logo:h||db.set.logo,bande:h?true:db.set.bande,entete:h?'':db.set.entete,pied:p,maj:Date.now()});local();reglages();await sync();msg('En-tête et pied de page enregistrés')}}
+  Object.assign(db.set,{logo:h||db.set.logo,bande:h?true:db.set.bande,entete:h?'':db.set.entete,pied:p,maj:Date.now()});noter('En-tête et pied de page repris d’un PDF');local();reglages();await sync();msg('En-tête et pied de page enregistrés')}}
 const CHAMPS={clients:[['nom','Nom'],['tel','Téléphone'],['adr','Adresse'],['mf','Matricule fiscal']],articles:[['nom','Désignation'],['pu','P.U. HT']]};
 function gerer(t){cur=null;const art=t==='articles',ch=CHAMPS[t];
  const prix=nom=>[...new Set(db.factures.filter(x=>x.type!=='bl').flatMap(x=>x.lignes).filter(l=>l.nom===nom).map(l=>f(l.pu)))].join(' · ');
@@ -229,7 +230,12 @@ function fiche(t,x){const ch=CHAMPS[t],d=panneau(`<h3>${x?'Modifier':'Ajouter'}<
   if((!x||x.nom!==n.nom)&&db[t].some(y=>!y.suppr&&y.nom===n.nom))return alert('Ce nom existe déjà.');
   d.close();changer(t,x&&x.nom!==n.nom?[{nom:x.nom,suppr:true,maj:n.maj},n]:[n])}}
 // une suppression est gardée comme marque, pour que la synchronisation ne la fasse pas revenir
-async function changer(t,elements){db[t]=uni(db[t],elements,x=>x.nom);local();listes();gerer(t);const e=await sync();msg('Enregistré'+e)}
+async function changer(t,elements){const quoi=t==='clients'?'Client':'Article';elements.forEach(x=>noter(quoi+' « '+x.nom+' » : '+(x.suppr?'suppression':db[t].some(y=>!y.suppr&&y.nom===x.nom)?'modification':'ajout')));db[t]=uni(db[t],elements,x=>x.nom);local();listes();gerer(t);const e=await sync();msg('Enregistré'+e)}
+function noter(txt){db.histo=[...(db.histo||[]),{id:crypto.randomUUID(),maj:Date.now(),txt}].slice(-500)}
+const titreDoc=()=>(cur.type==='bl'?'Bon de livraison ':'Facture ')+cur.num+' ('+cur.client.nom+')';
+function historique(){cur=null;const l=[...(db.histo||[])].reverse();
+ $('main').innerHTML=`<h2>Historique</h2><input id="q" placeholder="Rechercher (client, numéro, date…)">${l.length?'<table><tr><th width="170">Date et heure</th><th>Action</th></tr>'+l.map(x=>`<tr class="el"><td>${new Date(x.maj).toLocaleString('fr-FR')}</td><td>${esc(x.txt)}</td></tr>`).join('')+'</table>':'<p>Aucune action pour le moment.</p>'}`;
+ $('q').oninput=e=>document.querySelectorAll('tr.el').forEach(tr=>tr.style.display=tr.textContent.toLowerCase().includes(e.target.value.toLowerCase())?'':'none')}
 function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.filter(a=>!a.suppr).map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
@@ -273,7 +279,7 @@ async function enregistrer(){
  delete cur.neuf;
  const maj=Date.now();cur.maj=maj;db.clients=uni(db.clients,[{...db.clients.find(c=>!c.suppr&&c.nom===cur.client.nom),...cur.client,maj}],x=>x.nom);
  db.articles=uni(db.articles,cur.lignes.filter(l=>cur.type!=='bl'||!db.articles.some(a=>!a.suppr&&a.nom===l.nom)).map(l=>({nom:l.nom,pu:l.pu,maj})),x=>x.nom);
- db.factures=uni(db.factures,[JSON.parse(JSON.stringify(cur))],cle);
+ const avant=db.factures.find(x=>cle(x)===cle(cur)),net=x=>JSON.stringify({...x,maj:0});if(!avant||net(avant)!==net(cur))noter(titreDoc()+(avant?' : modification':' : création'));db.factures=uni(db.factures,[JSON.parse(JSON.stringify(cur))],cle);
  local();listes();form();marquer();
  if(!ok){msg('Facture enregistrée'+await enligne());return true}
  try{const etat=await sync();
@@ -282,7 +288,7 @@ async function enregistrer(){
   await ecrire(dir,nomDoc()+'.html',`<meta charset="utf-8"><style>${$('css').textContent}</style><main class="sheet">${doc.innerHTML}</main>`);
   msg(nomDoc()+' enregistré dans '+dir.name+etat)}catch(e){msg('Erreur d’écriture dans le dossier')}
  return true}
-async function imprimer(){if(await enregistrer()){document.title=nomDoc();window.print();document.title='Facturation'}}
+async function imprimer(){if(await enregistrer()){noter(titreDoc()+' : impression / PDF');local();document.title=nomDoc();window.print();sync();document.title='Facturation'}}
 function liste(){cur=null;const tri=t=>db.factures.filter(x=>(x.type==='bl')===t).sort((a,b)=>b.num.localeCompare(a.num));
  const table=(titre,l,bl)=>l.length?`<h2>${titre}</h2><table><tr><th>N°</th><th>Date</th><th>Client</th>${bl?'':'<th>TTC</th>'}</tr>${l.map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td>${bl?'':'<td class="n">'+f(calc(x).ttc)+'</td>'}</tr>`).join('')}</table>`:'';
  $('main').innerHTML=table('Factures',tri(false),false)+table('Bons de livraison',tri(true),true)||'<p>Aucun document. Commencez par « En-tête et réglages », puis « Créer une facture ».</p>'}
@@ -306,7 +312,7 @@ function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et
 <p><b>Reprendre l'en-tête et le pied de page d'une ancienne facture (PDF)</b><input type="file" accept="application/pdf" onchange="importer(this.files[0])"></p>${db.set.pied?`<img class="pied" src="${db.set.pied}"><button onclick="db.set.pied='';db.set.maj=Date.now();local();reglages()">Retirer le pied de page</button>`:''}
 <p>TVA %<input type="number" id="t" value="${s.tva}">Timbre fiscal (DT)<input type="number" step="0.001" id="ti" value="${s.timbre}"></p><button class="p" onclick="sauverR()">Enregistrer</button>`;
  $('lg').onchange=e=>{if(!e.target.files[0])return;const r=new FileReader();r.onload=()=>{db.set.logo=r.result;db.set.bande=false;db.set.maj=Date.now();local();$('status').textContent='Image ajoutée';const v=$('e').value;db.set.entete=v;reglages()};r.readAsDataURL(e.target.files[0])}}
-async function sauverR(){Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
+async function sauverR(){noter('En-tête et réglages modifiés');Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
 idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'');exiger()});
 listes();liste();if(!cx.refresh)ecran();else enligne().then(chargerProfil);
 </script></body></html>
