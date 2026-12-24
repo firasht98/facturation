@@ -117,7 +117,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';chargerProfil();msg(e)}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=5;
+const VERSION=6;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
@@ -131,7 +131,13 @@ const menu=()=>$('menu').hidden=!$('menu').hidden;
 function profil(){$('moi').innerHTML=esc(cx.pseudo||(cx.mail||'Compte').split('@')[0])+' ▾'+(dispo?' <b style="color:#d61f1f" title="Mise à jour disponible">● Nouveau</b>':'')}
 async function chargerProfil(){profil();try{const c=cx.refresh&&await http(base('comptes/'+cx.uid,cx.token));if(c){cx.pseudo=c.pseudo;garder();profil()}}catch(e){}}
 document.addEventListener('click',e=>{if(!e.target.closest('#menu,#moi'))$('menu').hidden=true});
-function installer(){menu();if(confirm('Enregistrez votre facture avant. Le logiciel va se fermer : rouvrez-le pour avoir la nouvelle version. Continuer ?')){window.close();setTimeout(()=>alert('Fermez la fenêtre puis rouvrez le logiciel.'),500)}}
+function installer(){menu();if(!confirm('Enregistrez votre facture avant. Le logiciel va redémarrer. Si une question s’affiche, cliquez sur « Ouvrir ».'))return;
+ attente=true;location.href='facturation:redemarrer';
+ setTimeout(()=>{if(attente)alert('Rien ne s’est ouvert ? Fermez le logiciel puis rouvrez-le (ou relancez une fois le Setup).')},20000)}
+// la nouvelle fenêtre signale son ouverture : l'ancienne se ferme
+let attente=false;
+addEventListener('storage',e=>{if(e.key==='factuOuvert'&&attente){attente=false;window.close()}});
+localStorage.factuOuvert=Date.now();
 function motDePasse(){const d=document.createElement('dialog');
  d.innerHTML=`<h3>Modifier le mot de passe</h3>Mot de passe actuel<input type="password" id="a">Nouveau mot de passe<input type="password" id="n1">Confirmer<input type="password" id="n2"><p><button class="p" id="v">Modifier</button> <button id="x">Annuler</button></p>`;
  document.body.append(d);d.showModal();d.onclose=()=>d.remove();$('x').onclick=()=>d.close();
