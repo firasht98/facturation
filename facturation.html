@@ -132,7 +132,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=25;
+const VERSION=26;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
@@ -183,7 +183,11 @@ function motDePasse(){const d=document.createElement('dialog');
    Object.assign(cx,{token:k.idToken,refresh:k.refreshToken,exp:Date.now()+(k.expiresIn-60)*1000,mdp:cx.mdp?n:''});garder();d.close();alert('Mot de passe modifié.')}
   catch(e){alert('Impossible : '+erreur(e))}}}
 function panneau(html){const d=document.createElement('dialog');d.innerHTML=html;document.body.append(d);d.onclose=()=>d.remove();d.showModal();return d}
-function exiger(){if(dir||!cx.refresh||!window.showDirectoryPicker||$('oblig'))return;
+// autorisation du dossier demandée une seule fois, dès l'ouverture
+async function autoriser(){if($('aut')||await dir.queryPermission({mode:'readwrite'})==='granted')return;
+ const d=panneau('<div id="aut"><h3>Accès au dossier</h3><p>Autorisez l’accès à votre dossier de factures. Si le choix « à chaque visite » est proposé, prenez-le.</p><button class="p">Autoriser</button></div>');
+ d.querySelector('button').onclick=async()=>{const ok=await acces();d.close();if(ok)msg('Dossier : '+dir.name+await sync())}}
+function exiger(){if(dir&&cx.refresh){autoriser();return}if(dir||!cx.refresh||!window.showDirectoryPicker||$('oblig'))return;
  const d=panneau('<div id="oblig"><h3>Choisissez un dossier</h3><p>Vos factures y seront enregistrées.</p><button class="p">Choisir le dossier</button></div>');
  d.oncancel=e=>e.preventDefault();d.onclose=()=>{d.remove();if(!dir)exiger()};
  d.querySelector('button').onclick=async()=>{await dossier();if(dir)d.close()}}
