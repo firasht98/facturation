@@ -132,7 +132,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=24;
+const VERSION=25;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
@@ -292,7 +292,7 @@ function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<opti
 
 async function nouvelle(){await enligne();if(!actif()){bloque();return false}const etat=await sync();if(etat)alert('Attention'+etat+'. Le numéro peut exister déjà sur un autre PC.');const an=new Date().getFullYear();
  const n=Math.max(0,...db.factures.filter(x=>x.num.startsWith(an+'-')).map(x=>+x.num.split('-')[1]))+1;
- cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:[{nom:'',q:1,pu:0}],tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form();marquer()}
+ cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:Array.from({length:5},ligneVide),tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form();marquer()}
 function head(x){const b=db.set.logo&&db.set.bande;return (b?`<img class="bande" src="${db.set.logo}">`:'')+`<div class="row"><div>${db.set.logo&&!b?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
 function form(){if(cur.type==='bl')return formBL();const c=cur.client,dv=cur.type==='dv',tv=colTva(cur),fo=!!cur.fodec;
  const coche=(k,nom,v)=>`<label style="margin-left:16px"><input type="checkbox" style="width:auto" ${v?'checked':''} onchange="cur.${k}=this.checked;form();if('${k}'==='fodec'&&this.checked)choisirFodec()"> ${nom}</label>`;
@@ -304,10 +304,10 @@ ${cur.annulee?'<h2 style="color:#c01c1c;text-align:center">FACTURE ANNULÉE</h2>
 ${!cur.type&&!db.factures.some(x=>cle(x)===cle(cur))?'<p class="no"><button onclick="prendreDevis()">Importer un devis</button></p>':''}
 <div class="no" style="text-align:right">${coche('colTva','TVA',tv)}${coche('fodec','FODEC',fo)}${fo?' <button onclick="choisirFodec()">Choisir les articles FODEC</button>':''}</div>
 <table><tr><th>Désignation</th><th width="70">Qté</th><th width="100">P.U. HT</th>${fo?'<th width="90">FODEC</th>':''}${tv?'<th width="75">TVA %</th>':''}<th width="100">Total HT</th><th class="no" width="40"></th></tr>
-${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td>${num(i,'q',l.q)}</td><td>${num(i,'pu',l.pu,'0.001')}</td>
+${cur.lignes.map((l,i)=>`<tr class="${l.nom?'':'no'}"><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td>${num(i,'q',l.q)}</td><td>${num(i,'pu',l.pu,'0.001')}</td>
 ${fo?`<td><span style="display:flex;gap:4px;align-items:center"><input class="no" type="checkbox" style="width:auto" ${l.fc?'checked':''} onchange="cur.lignes[${i}].fc=this.checked;form()">${l.fc?num(i,'tf',l.tf??1)+'%':''}</span></td>`:''}${tv?`<td>${num(i,'tva',l.tva??cur.tva)}</td>`:''}
 <td class="n">${f(l.q*l.pu)}</td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
-<button class="no" onclick="cur.lignes.push({nom:'',q:1,pu:0});form()">Ajouter un article</button>
+<button class="no" onclick="ajouterLignes()">Ajouter des lignes</button>
 ${totaux(cur)}
 ${dv?'<p><b>Ce devis est valable 10 jours à compter de sa date.</b></p>':''}
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
@@ -332,6 +332,8 @@ function prendreDevis(){const l=db.factures.filter(x=>x.type==='dv').sort((a,b)=
  $('fno').onclick=()=>d.close();
  d.querySelectorAll('[data-i]').forEach(b=>b.onclick=()=>{const v=JSON.parse(JSON.stringify(l[b.dataset.i]));
   Object.assign(cur,{client:v.client,lignes:v.lignes,colTva:colTva(v),fodec:v.fodec,tva:v.tva,avecTva:v.avecTva,ref:v.num});d.close();form()})}
+const ligneVide=()=>({nom:'',q:1,pu:0});
+function ajouterLignes(){const n=Math.min(50,Math.floor(+prompt('Combien de lignes ajouter ?','1')));if(n>0){cur.lignes.push(...Array.from({length:n},ligneVide));form()}}
 function client(v){const k=db.clients.find(c=>!c.suppr&&c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
 function ligne(i,k,v){const l=cur.lignes[i];l[k]=k==='nom'?v.trim():+v;
  if(k==='nom'){const a=db.articles.find(a=>!a.suppr&&a.nom===l.nom);if(a){l.pu=a.pu;l.fc=a.fc;l.tf=a.tf}}
@@ -359,8 +361,8 @@ function somme(x){const m=Math.round(x*1000),d=m/1000|0;return mots(d)+' dinar'+
 
 async function enregistrer(){
  if(!db.factures.some(x=>cle(x)===cle(cur))&&!actif()){bloque();return false}
+ if(!cur.client.nom||!cur.lignes.some(l=>l.nom)){alert('Ajoutez un client et au moins un article.');return false}
  cur.lignes=cur.lignes.filter(l=>l.nom);
- if(!cur.client.nom||!cur.lignes.length){alert('Ajoutez un client et au moins un article.');form();return false}
  const av=db.factures.find(x=>cle(x)===cle(cur));
  if(!cur.type&&av&&sig(av)!==sig(cur)){if(av.annulee){alert('Une facture annulée ne peut pas être modifiée.');return false}if(!await permis(cle(cur)))return false}
  const ok=await acces();
@@ -392,8 +394,8 @@ async function blDepuisFacture(){if(!await enregistrer())return;const src=JSON.p
 function formBL(){const c=cur.client;
  $('main').innerHTML=head(cur)+`<div><h2>Bon de livraison N° ${cur.num}</h2>${cur.ref?'<p>Réf. : '+esc(cur.ref)+'</p>':''}Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
 <div class="row"><div>Client<input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div><div>Adresse de livraison<input value="${esc(c.adr)}" onchange="cur.client.adr=this.value">Matricule fiscal<input value="${esc(c.mf)}" onchange="cur.client.mf=this.value"></div></div>
-<table><tr><th>Désignation</th><th width="120">Quantité</th><th class="no" width="40"></th></tr>${cur.lignes.map((l,i)=>`<tr><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
-<button class="no" onclick="cur.lignes.push({nom:'',q:1,pu:0});form()">Ajouter un article</button>
+<table><tr><th>Désignation</th><th width="120">Quantité</th><th class="no" width="40"></th></tr>${cur.lignes.map((l,i)=>`<tr class="${l.nom?'':'no'}"><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
+<button class="no" onclick="ajouterLignes()">Ajouter des lignes</button>
 <div class="row" style="margin-top:24px"><div style="border:1px solid #6d808c;height:100px;padding:6px">Livré par</div><div style="border:1px solid #6d808c;height:100px;padding:6px">Reçu par (signature et cachet)</div></div>
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
 <p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button></p>`}
