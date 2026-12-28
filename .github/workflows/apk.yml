@@ -15,8 +15,7 @@ jobs:
       - name: Creer le projet Android
         run: |
           M=build-app/app/src/main
-          mkdir -p $M/java/tn/ht/facture 
-$M/assets $M/res/drawable
+          mkdir -p $M/java/tn/ht/facture $M/assets $M/res/drawable
           cp facturation.html $M/assets/
           ICON='@android:drawable/sym_def_app_icon'
           if [ -f icon-512.png ]; then cp icon-512.png $M/res/drawable/icone.png; ICON='@drawable/icone'; fi
@@ -39,8 +38,7 @@ $M/assets $M/res/drawable
             <uses-permission android:name="android.permission.INTERNET"/>
             <application android:label="Facture" android:icon="$ICON" android:theme="@android:style/Theme.Material.Light.NoActionBar">
               <activity android:name=".MainActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
-                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></
-intent-filter>
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
               </activity>
             </application>
           </manifest>
@@ -57,8 +55,7 @@ intent-filter>
           import android.webkit.*;
           import java.io.*;
 
-          public class MainActivity extends 
-Activity {
+          public class MainActivity extends Activity {
               private WebView web;
               private ValueCallback<Uri[]> fichier;
 
@@ -70,8 +67,7 @@ Activity {
                   web.getSettings().setDomStorageEnabled(true);
                   web.setWebChromeClient(new WebChromeClient() {
                       @Override
-                      public boolean onShowFileChooser(WebView 
-v, ValueCallback<Uri[]> retour, FileChooserParams p) {
+                      public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> retour, FileChooserParams p) {
                           if (fichier != null) fichier.onReceiveValue(null);
                           fichier = retour;
                           Intent i = p.createIntent();
@@ -83,8 +79,7 @@ v, ValueCallback<Uri[]> retour, FileChooserParams p) {
                   web.addJavascriptInterface(this, "Android");
                   web.setWebViewClient(new WebViewClient() {
                       @Override
-                      public void 
-onPageFinished(WebView v, String url) {
+                      public void onPageFinished(WebView v, String url) {
                           v.evaluateJavascript("window.print=()=>Android.imprimer()", null);
                       }
                   });
@@ -97,8 +92,7 @@ onPageFinished(WebView v, String url) {
               }
 
               private static byte[] lire(InputStream in) throws IOException {
-                  ByteArrayOutputStream out 
-= new ByteArrayOutputStream();
+                  ByteArrayOutputStream out = new ByteArrayOutputStream();
                   byte[] buf = new byte[8192];
                   for (int n; (n = in.read(buf)) > 0; ) out.write(buf, 0, n);
                   return out.toByteArray();
@@ -109,8 +103,7 @@ onPageFinished(WebView v, String url) {
                   try {
                       long installe = getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime;
                       boolean telechargee = copie().exists() && copie().lastModified() > installe;
-                      try (InputStream in = telechargee ? new 
-FileInputStream(copie()) : getAssets().open("facturation.html")) {
+                      try (InputStream in = telechargee ? new FileInputStream(copie()) : getAssets().open("facturation.html")) {
                           web.loadDataWithBaseURL("https://facture.local/", new String(lire(in), "UTF-8"), "text/html", "UTF-8", null);
                       }
                   } catch (Exception e) {
@@ -122,8 +115,7 @@ FileInputStream(copie()) : getAssets().open("facturation.html")) {
               public void mettreAJour() {
                   new Thread(() -> {
                       try {
-                          java.net.URLConnection c = new java.net.URL("https://firasht98.github.io/facturation/facturation.html
-?t=" + System.currentTimeMillis()).openConnection();
+                          java.net.URLConnection c = new java.net.URL("https://firasht98.github.io/facturation/facturation.html?t=" + System.currentTimeMillis()).openConnection();
                           c.setConnectTimeout(8000);
                           c.setReadTimeout(15000);
                           byte[] page;
@@ -134,8 +126,7 @@ FileInputStream(copie()) : getAssets().open("facturation.html")) {
                           try (FileOutputStream f = new FileOutputStream(copie())) {
                               f.write(page);
                           }
-                          runOnUiThread(() -> 
-charger());
+                          runOnUiThread(() -> charger());
                       } catch (Exception e) {
                           runOnUiThread(() -> web.evaluateJavascript("alert('Mise à jour impossible : vérifiez internet.')", null));
                       }
@@ -146,8 +137,7 @@ charger());
               protected void onActivityResult(int demande, int code, Intent data) {
                   super.onActivityResult(demande, code, data);
                   if (demande == 1 && fichier != null) {
-                      fichier.onReceiveVa
-lue(WebChromeClient.FileChooserParams.parseResult(code, data));
+                      fichier.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(code, data));
                       fichier = null;
                   }
               }
