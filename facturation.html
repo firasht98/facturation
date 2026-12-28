@@ -136,9 +136,10 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=31;
+const VERSION=32;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
+ if(window.Android?.version)return majAndroid(manuel);
  if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
  try{const t=await(await fetch(MAJ+'?t='+Date.now(),{cache:'no-store'})).text(),v=+(t.match(/const VERSION=(\d+);/)||[])[1];
@@ -341,11 +342,12 @@ function rappels(){if(!cx.refresh||$('rap'))return;const h=jour(),dem=jour(1);
 // Android : consultation et impression seulement
 function lecture(){const m=$('main');m.querySelectorAll('.no').forEach(e=>e.remove());m.querySelectorAll('input').forEach(e=>e.replaceWith(e.value));m.insertAdjacentHTML('beforeend','<p class="no"><button class="p" onclick="window.print()">Imprimer / PDF</button></p>')}
 // application Android : compare la version installée à la dernière publiée sur GitHub
-async function majAndroid(){if(!window.Android?.version||$('majA'))return;
+async function majAndroid(manuel){if(!window.Android?.version||$('majA'))return;
  try{const j=await(await fetch('https://api.github.com/repos/firasht98/facturation/releases/latest',{cache:'no-store'})).json();
-  if(!(+String(j.tag_name).split('-')[1]>Android.version()))return;
+  const v=+String(j.tag_name).split('-')[1];if(!v)throw 0;
+  if(v<=Android.version()){if(manuel)alert('Vous avez la dernière version.');return}
   const d=panneau('<div id="majA"><h3>Nouvelle mise à jour disponible</h3><p>Téléchargez la nouvelle version. Désinstallez l’ancienne application avant d’installer : vos données restent dans votre compte.</p><button class="p" id="tel">Télécharger</button> <button id="pt">Plus tard</button></div>');
-  $('pt').onclick=()=>d.close();$('tel').onclick=()=>{d.close();Android.ouvrir(APK)}}catch(e){}}
+  $('pt').onclick=()=>d.close();$('tel').onclick=()=>{d.close();Android.ouvrir(APK)}}catch(e){if(manuel)alert('Vérification impossible : vérifiez internet, puis réessayez dans quelques minutes.')}}
 setTimeout(majAndroid,5500);
 function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.filter(a=>!a.suppr).map(a=>`<option value="${esc(a.nom)}">`).join('')}
