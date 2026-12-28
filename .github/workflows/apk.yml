@@ -31,6 +31,7 @@ jobs:
           android {
             namespace 'tn.ht.facture'
             compileSdk 34
+            signingConfigs { debug { storeFile file('cle.jks'); storePassword System.getenv('MDP'); keyAlias 'facture'; keyPassword System.getenv('MDP') } }
             defaultConfig { applicationId 'tn.ht.facture'; minSdk 26; targetSdk 34; versionCode ${{ github.run_number }}; versionName '${{ github.run_number }}' }
           }
           FIN
@@ -106,7 +107,12 @@ jobs:
           }
           FIN
       - name: Compiler
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          MDP: ${{ secrets.MDP }}
         run: |
+          test -n "$KEYSTORE" && test -n "$MDP" || { echo "Secrets KEYSTORE et MDP manquants"; exit 1; }
+          echo "$KEYSTORE" | base64 -d > build-app/app/cle.jks
           gradle -p build-app assembleDebug
           cp build-app/app/build/outputs/apk/debug/app-debug.apk Facture.apk
       - name: Publier
