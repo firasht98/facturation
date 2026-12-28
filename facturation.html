@@ -40,6 +40,8 @@ table{width:100%;border-collapse:collapse;margin:8px 0}th,td{border:1px solid #6
 <button onclick="menu();window.open(APK)">Télécharger l’application Android (APK)</button>
 <button onclick="menu();actualiser()">Actualiser</button>
 <button onclick="menu();voirDossier()">Dossier</button>
+<button id="bmode" style="display:none" onclick="menu();changerMode(lectureSeule()?'admin':'user')"></button>
+<button id="babo" style="display:none" onclick="menu();abonnes()">Abonnés du logiciel (validité)</button>
 <button onclick="menu();motDePasse()">Modifier le mot de passe</button>
 <button onclick="menu();verifier(true)">Vérifier les mises à jour</button>
 <button id="maj" class="p" style="display:none" onclick="menu();proposer()">Installer la mise à jour</button>
@@ -132,14 +134,14 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
   // un autre compte sur ce PC : ses données restent séparées
   if(db.uid&&db.uid!==j.localId){localStorage['factu_'+db.uid]=JSON.stringify(db);
    db=JSON.parse(localStorage['factu_'+j.localId]||'null')||{set:{entete:'Nom de la société\nAdresse\nTél :\nMF :',logo:'',tva:19,timbre:1},clients:[],articles:[],factures:[]};dir=null;await idb('readwrite',0)}
-  delete cx.fin;delete cx.majOff;delete cx.bonus;db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
+  delete cx.fin;delete cx.majOff;delete cx.bonus;delete cx.admin;delete cx.mode;demande=false;db.uid=j.localId;Object.assign(cx,{key:FB.key,url:FB.url,mail:email,mdp:retenir?password:'',uid:j.localId,token:j.idToken,refresh:j.refreshToken,exp:Date.now()+(j.expiresIn-60)*1000});garder();local()}
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=32;
-const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
+const VERSION=34;
+const MAJ=window.Android?.mettreAJour?'https://firasht98.github.io/facturation/facturation.html':decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
- if(window.Android?.version)return majAndroid(manuel);
+ if(window.Android?.version&&!window.Android.mettreAJour)return majAndroid(manuel);
  if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
  if(!MAJ){if(manuel)alert('Adresse de mise à jour absente : renseignez URL dans Lanceur.cs puis recréez l’exe.');return}
  try{const t=await(await fetch(MAJ+'?t='+Date.now(),{cache:'no-store'})).text(),v=+(t.match(/const VERSION=(\d+);/)||[])[1];
@@ -159,6 +161,7 @@ function profil(){$('moi').innerHTML=esc(cx.pseudo||(cx.mail||'Compte').split('@
 async function chargerProfil(){profil();try{const c=cx.refresh&&await http(base('comptes/'+cx.uid,cx.token));if(c){cx.pseudo=c.pseudo;garder();profil()}}catch(e){}}
 document.addEventListener('click',e=>{if(!e.target.closest('#menu,#moi'))$('menu').hidden=true});
 async function installer(){
+ if(window.Android?.mettreAJour){if(!lectureSeule()&&cur&&(cur.client.nom||cur.lignes.some(l=>l.nom))&&!await enregistrer())return;localStorage.removeItem('factuRappel');Android.mettreAJour();return}
  if(cur&&(cur.client.nom||cur.lignes.some(l=>l.nom))&&!await enregistrer())return;
  localStorage.removeItem('factuRappel');attente=true;location.href='facturation:redemarrer';
  setTimeout(()=>{if(attente)alert('Rien ne s’est ouvert ? Fermez le logiciel puis rouvrez-le (ou relancez une fois le Setup).')},20000)}
@@ -259,7 +262,8 @@ function actif(){cx.vu=Math.max(cx.vu||0,Date.now());garder();return !!cx.fin&&c
 const aboTexte=()=>!cx.fin?'Abonnement : connectez-vous à internet pour le vérifier.':actif()?'Votre abonnement est valable jusqu’au '+quand(cx.fin):'Abonnement terminé le '+quand(cx.fin)+'. Contactez le vendeur pour réactiver l’accès.';
 async function chargerAbo(){try{const u=base('abonnements/'+cx.uid,cx.token);let a=await http(u);
  if(!a){await http(u,{method:'PUT',body:JSON.stringify({debut:{'.sv':'timestamp'}})});a=await http(u)}
- cx.fin=a.fin??a.debut+DOUZE_H;cx.majOff=a.maj===false;cx.bonus=a.bonus||{};if(cx.majOff){dispo=false;$('maj').style.display='none';profil()}cx.vu=Date.now();garder();if($('abo'))$('abo').textContent=aboTexte()}catch(e){}}
+ cx.fin=a.fin??a.debut+DOUZE_H;cx.majOff=a.maj===false;cx.bonus=a.bonus||{};if(cx.majOff){dispo=false;$('maj').style.display='none';profil()}cx.vu=Date.now();garder();if($('abo'))$('abo').textContent=aboTexte()}catch(e){}
+ try{cx.admin=(await http(base('admins/'+cx.uid,cx.token)))===true;garder();appliquerMode();if(MOBILE&&cx.admin&&!demande)choisirMode()}catch(e){}}
 function accueil(){document.getElementById('intro')?.remove();const d=document.createElement('div');d.id='intro';d.className='no';d.style.animationDelay='4s';
  d.innerHTML=`<div style="text-align:center;color:#fff;padding:20px"><img src="${document.querySelector('link[rel=icon]').href}"><h2>Bienvenue ${esc(cx.pseudo||(cx.mail||'').split('@')[0])}</h2><p id="abo">${esc(aboTexte())}</p></div>`;
  document.body.append(d);setTimeout(()=>d.remove(),4600);setTimeout(rappels,4800)}
@@ -317,7 +321,7 @@ function alerteStock(l){const a=article(l.nom);let n=resteStock(a,cle(cur));if(n
  if(!cur.cree||cur.cree>a.qd)n=mil(n-cur.lignes.filter(x=>x.nom===l.nom).reduce((s,x)=>s+x.q,0));
  return `<div class="no" style="color:#c01c1c;font-weight:600">il reste ${n} unités</div>`}
 function pageStock(){cur=null;const l=db.articles.filter(a=>!a.suppr).sort((a,b)=>a.nom.localeCompare(b.nom));
- $('main').innerHTML=`<h2>Stock</h2><table><tr><th>Article</th><th>Quantité</th>${MOBILE?'':'<th></th>'}</tr>${l.map((a,i)=>{const n=resteStock(a);return `<tr><td>${esc(a.nom)}</td><td class="n" ${n!==null&&n<=5?'style="color:#c01c1c;font-weight:700"':''}>${n===null?'—':n}</td>${MOBILE?'':`<td><button data-e="${i}">+ Entrée</button> <button data-q="${i}">Corriger</button></td>`}</tr>`}).join('')}</table>${l.length?'':'<p>Ajoutez d’abord des articles dans « Articles ».</p>'}`;
+ $('main').innerHTML=`<h2>Stock</h2><table><tr><th>Article</th><th>Quantité</th>${lectureSeule()?'':'<th></th>'}</tr>${l.map((a,i)=>{const n=resteStock(a);return `<tr><td>${esc(a.nom)}</td><td class="n" ${n!==null&&n<=5?'style="color:#c01c1c;font-weight:700"':''}>${n===null?'—':n}</td>${lectureSeule()?'':`<td><button data-e="${i}">+ Entrée</button> <button data-q="${i}">Corriger</button></td>`}</tr>`}).join('')}</table>${l.length?'':'<p>Ajoutez d’abord des articles dans « Articles ».</p>'}`;
  const regler=async(a,ajout)=>{const v=prompt(ajout?'Quantité reçue à ajouter':'Quantité réelle en stock');if(v===null||v===''||isNaN(+v))return;
   a.qs=ajout?mil((resteStock(a)||0)+ +v):+v;a.qd=a.maj=Date.now();delete a.rs;noter('Stock « '+a.nom+' » : '+a.qs);local();pageStock();await sync()};
  document.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>regler(l[b.dataset.e],true));
@@ -342,13 +346,37 @@ function rappels(){if(!cx.refresh||$('rap'))return;const h=jour(),dem=jour(1);
 // Android : consultation et impression seulement
 function lecture(){const m=$('main');m.querySelectorAll('.no').forEach(e=>e.remove());m.querySelectorAll('input').forEach(e=>e.replaceWith(e.value));m.insertAdjacentHTML('beforeend','<p class="no"><button class="p" onclick="window.print()">Imprimer / PDF</button></p>')}
 // application Android : compare la version installée à la dernière publiée sur GitHub
-async function majAndroid(manuel){if(!window.Android?.version||$('majA'))return;
+async function majAndroid(manuel){if(!window.Android?.version||window.Android.mettreAJour||$('majA'))return;
  try{const j=await(await fetch('https://api.github.com/repos/firasht98/facturation/releases/latest',{cache:'no-store'})).json();
   const v=+String(j.tag_name).split('-')[1];if(!v)throw 0;
   if(v<=Android.version()){if(manuel)alert('Vous avez la dernière version.');return}
-  const d=panneau('<div id="majA"><h3>Nouvelle mise à jour disponible</h3><p>Téléchargez la nouvelle version. Désinstallez l’ancienne application avant d’installer : vos données restent dans votre compte.</p><button class="p" id="tel">Télécharger</button> <button id="pt">Plus tard</button></div>');
+  const d=panneau('<div id="majA"><h3>Nouvelle mise à jour disponible</h3><p>Téléchargez la nouvelle version. Installez-la par-dessus l’ancienne, sans désinstaller.</p><button class="p" id="tel">Télécharger</button> <button id="pt">Plus tard</button></div>');
   $('pt').onclick=()=>d.close();$('tel').onclick=()=>{d.close();Android.ouvrir(APK)}}catch(e){if(manuel)alert('Vérification impossible : vérifiez internet, puis réessayez dans quelques minutes.')}}
 setTimeout(majAndroid,5500);
+// Android : l'administrateur choisit entre la version complète et la version utilisateur (consultation)
+var demande=false;
+const lectureSeule=()=>MOBILE&&!(cx.admin&&cx.mode==='admin');
+function appliquerMode(){const lu=lectureSeule();
+ document.querySelectorAll('nav>button').forEach(b=>b.style.display=(lu&&!['Factures','Devis','Bon de livraison','Stock'].includes(b.textContent))||(MOBILE&&b.textContent==='Fermer')?'none':'');
+ if(MOBILE)document.querySelectorAll('#menu button').forEach(b=>{if(/Dossier|APK/.test(b.textContent))b.style.display='none'});
+ $('bmode').style.display=MOBILE&&cx.admin?'':'none';$('bmode').textContent=lu?'Passer à la version admin':'Passer à la version utilisateur';
+ $('babo').style.display=cx.admin&&!lu?'':'none'}
+function changerMode(m){cx.mode=m;garder();appliquerMode();liste()}
+function choisirMode(){demande=true;const d=panneau('<h3>Quelle version ouvrir ?</h3><p><button id="vu">Version utilisateur</button> <button class="p" id="va">Version admin</button></p>');
+ $('vu').onclick=()=>{d.close();changerMode('user')};$('va').onclick=()=>{d.close();changerMode('admin')}}
+async function abonnes(){if(!cx.admin)return;cur=null;let c,a;
+ try{await enligne();[c,a]=await Promise.all([http(base('comptes',cx.token)),http(base('abonnements',cx.token))])}catch(e){return alert('Liste inaccessible : '+e.message)}
+ const m=new Date().toISOString().slice(0,7),l=Object.entries(c||{});
+ $('main').innerHTML=`<h2>Abonnés (${l.length})</h2>`+l.map(([id,x],i)=>{const b=a?.[id],fin=b?(b.fin??b.debut+DOUZE_H):0;
+  return `<div style="border:1px solid #6d808c;padding:8px;margin-bottom:8px" data-i="${i}"><b>${esc(x.pseudo)}</b> · ${esc(x.tel)}<br>${esc(x.email)}<br><span style="${fin<Date.now()?'color:#c01c1c':''}">${fin?'Jusqu’au '+quand(fin)+(fin<Date.now()?' (terminé)':''):'Jamais connecté'}</span><br>
+<button data-j="0.5">+12 h</button> <button data-j="30">+1 mois</button> <button data-j="365">+1 an</button> <button data-a="date">Date…</button> <button data-a="stop">Couper</button> <button data-a="mod">+ Modifs (${b?.bonus?.[m]||0})</button> <button data-a="maj">${b?.maj===false?'Autoriser les mises à jour':'Bloquer les mises à jour'}</button></div>`}).join('');
+ document.querySelectorAll('#main [data-i] button').forEach(btn=>btn.onclick=async()=>{const id=l[btn.parentElement.dataset.i][0],b=a?.[id],fin=b?(b.fin??b.debut+DOUZE_H):0,k=btn.dataset.a,p=b?{}:{debut:Date.now()};
+  if(btn.dataset.j)p.fin=Math.round(Math.max(fin,Date.now())+btn.dataset.j*864e5);
+  else if(k==='stop'){if(!confirm('Couper l’accès ?'))return;p.fin=Date.now()}
+  else if(k==='date'){const v=prompt('Fin de l’abonnement (AAAA-MM-JJ)');if(!v)return;p.fin=new Date(v+'T23:59').getTime();if(!p.fin)return alert('Date invalide')}
+  else if(k==='mod'){const n=Math.floor(+prompt('Modifications en plus ce mois-ci ?','1'));if(!n)return;p.bonus={[m]:Math.max(0,(b?.bonus?.[m]||0)+n)}}
+  else p.maj=b?.maj===false;
+  try{await http(base('abonnements/'+id,cx.token),{method:'PATCH',body:JSON.stringify(p)});abonnes()}catch(e){alert(e.message)}})}
 function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.filter(a=>!a.suppr).map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
@@ -445,7 +473,7 @@ async function enregistrer(){
 async function imprimer(){if(await enregistrer()){noter(titreDoc()+' : impression / PDF');local();document.title=nomDoc();window.print();sync();document.title='Facturation'}}
 function liste(t=''){cur=null;const l=db.factures.filter(x=>(x.type||'')===t).sort((a,b)=>b.num.localeCompare(a.num));
  const[titre,bouton,creer]={'':['Factures','Créer une facture','nouvelle()'],dv:['Devis','Nouveau devis','nouveauDevis()'],bl:['Bons de livraison','Nouveau bon de livraison','nouveauBL()']}[t];
- $('main').innerHTML=`<h2>${titre}</h2>${MOBILE?'':`<p><button class="p" onclick="${creer}">${bouton}</button></p>`}<table><tr><th>N°</th><th>Date</th><th>Client</th>${t==='bl'?'':'<th>TTC</th>'}${t?'':'<th>Reste</th>'}</tr>${l.map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td>${t==='bl'?'':'<td class="n">'+(x.annulee?'Annulée':f(calc(x).ttc))+'</td>'}${t?'':'<td class="n">'+(x.annulee?'—':f(du(x)))+'</td>'}</tr>`).join('')}</table>${l.length?'':'<p>Aucun document.</p>'}
+ $('main').innerHTML=`<h2>${titre}</h2>${lectureSeule()?'':`<p><button class="p" onclick="${creer}">${bouton}</button></p>`}<table><tr><th>N°</th><th>Date</th><th>Client</th>${t==='bl'?'':'<th>TTC</th>'}${t?'':'<th>Reste</th>'}</tr>${l.map(x=>`<tr><td><button onclick="ouvrir('${esc(cle(x))}')">${esc(x.num)}</button></td><td>${esc(x.date)}</td><td>${esc(x.client.nom)}</td>${t==='bl'?'':'<td class="n">'+(x.annulee?'Annulée':f(calc(x).ttc))+'</td>'}${t?'':'<td class="n">'+(x.annulee?'—':f(du(x)))+'</td>'}</tr>`).join('')}</table>${l.length?'':'<p>Aucun document.</p>'}
  ${t?'':'<p><b>Total restant à encaisser : '+f(l.filter(x=>!x.annulee).reduce((a,x)=>a+du(x),0))+' DT</b></p>'}`}
 const nomDoc=()=>cur.type?cur.num:'Facture_'+cur.num;
 async function nouveauBL(){if(await nouvelle()===false)return;const p='BL-'+new Date().getFullYear()+'-';
@@ -464,7 +492,7 @@ function formBL(){const c=cur.client;
 <div class="row" style="margin-top:24px"><div style="border:1px solid #6d808c;height:100px;padding:6px">Livré par</div><div style="border:1px solid #6d808c;height:100px;padding:6px">Reçu par (signature et cachet)</div></div>
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
 <p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button></p>`}
-function ouvrir(n){cur=JSON.parse(JSON.stringify(db.factures.find(x=>cle(x)===n)));form();marquer();if(MOBILE)lecture()}
+function ouvrir(n){cur=JSON.parse(JSON.stringify(db.factures.find(x=>cle(x)===n)));form();marquer();if(lectureSeule())lecture()}
 function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et réglages</h2>En-tête<textarea rows="6" id="e">${esc(s.entete)}</textarea>
 <p>Logo ou image d’en-tête<input type="file" accept="image/*" id="lg"></p>${s.logo?`<img class="logo" src="${s.logo}"><br><button onclick="db.set.logo='';db.set.bande=false;db.set.maj=Date.now();local();reglages()">Retirer l’image</button>`:''}
 <p><b>Reprendre l'en-tête et le pied de page d'une ancienne facture (PDF)</b><input type="file" accept="application/pdf" onchange="importer(this.files[0])"></p>${db.set.pied?`<img class="pied" src="${db.set.pied}"><button onclick="db.set.pied='';db.set.maj=Date.now();local();reglages()">Retirer le pied de page</button>`:''}
@@ -473,6 +501,5 @@ function reglages(){cur=null;const s=db.set;$('main').innerHTML=`<h2>En-tête et
 async function sauverR(){noter('En-tête et réglages modifiés');Object.assign(db.set,{entete:$('e').value,tva:+$('t').value,timbre:+$('ti').value,maj:Date.now()});local();await sync();msg('Réglages enregistrés')}
 idb('readonly').then(h=>{dir=h||null;msg(dir?'Dossier : '+dir.name:'');exiger()});
 listes();liste();if(!cx.refresh)ecran();else{accueil();enligne().then(chargerProfil)}
-if(MOBILE){document.querySelectorAll('nav>button').forEach(b=>{if(!['Factures','Devis','Bon de livraison','Stock'].includes(b.textContent))b.remove()});
- document.querySelectorAll('#menu button').forEach(b=>{if(/Dossier|APK/.test(b.textContent))b.remove()});if(!cur&&cx.refresh)liste()}
+appliquerMode();if(MOBILE&&!cur&&cx.refresh)liste()
 </script></body></html>
