@@ -136,7 +136,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=28;
+const VERSION=29;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
@@ -295,7 +295,7 @@ function pageAchats(){cur=null;const l=(db.achats||[]).filter(x=>!x.suppr).sort(
 <table><tr><th>Date</th><th>Fournisseur</th><th>N°</th><th>TTC</th><th></th></tr>${l.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.four)}</td><td>${esc(x.num)}</td><td class="n">${f(x.ttc)}</td><td><button data-s="${esc(x.id)}">Supprimer</button></td></tr>`).join('')}</table>`;
  $('scan').onchange=e=>scanner(e.target.files[0]);$('main_a').onclick=()=>ficheAchat({});
  document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{const x=db.achats.find(a=>a.id===b.dataset.s);if(!confirm('Supprimer cet achat ?'))return;x.suppr=true;x.maj=Date.now();noter('Achat '+x.four+' : suppression');local();pageAchats();await sync()})}
-const MOBILE=/Android/i.test(navigator.userAgent),APK='https://firasht98.github.io/facturation/Facture.apk';
+const MOBILE=/Android/i.test(navigator.userAgent),APK='https://github.com/firasht98/facturation/releases/latest/download/Facture.apk';
 const jour=(n=0)=>new Date(Date.now()+n*864e5).toLocaleDateString('fr-CA');
 const paye=x=>(x.pay||[]).reduce((a,p)=>a+p.montant,0),du=x=>mil(calc(x).ttc-paye(x));
 function blocPaiement(){const x=db.factures.find(v=>cle(v)===cle(cur));if(cur.type||!x||x.annulee)return'';
