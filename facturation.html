@@ -136,7 +136,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=30;
+const VERSION=31;
 const MAJ=decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(cx.majOff){dispo=false;$('maj').style.display='none';profil();if(manuel)alert('Les mises à jour sont suspendues pour votre compte. Contactez le vendeur.');return}
@@ -147,7 +147,9 @@ async function verifier(manuel){
  catch(e){if(manuel)alert('Vérification impossible : vérifiez internet et l’adresse.')}}
 verifier();setInterval(verifier,600000);
 let dispo=false;
-const menu=()=>{const m=$('menu');Object.assign(m.style,{position:'absolute',left:'',right:'0',top:'40px'});m.hidden=!m.hidden};
+const menu=()=>{const m=$('menu');Object.assign(m.style,{position:'absolute',left:'',right:'0',top:'40px'});m.hidden=!m.hidden;
+ // bouton à gauche (téléphone) : le menu reste dans l'écran
+ if(!m.hidden&&m.getBoundingClientRect().left<8){m.style.right='auto';m.style.left=(8-m.parentElement.getBoundingClientRect().left)+'px'}};
 async function actualiser(){msg('Actualisation…');const e=await sync();await chargerProfil();listes();if(cur)form();else liste();msg(e?'Actualisé'+e:'Actualisé');verifier()}
 // clic droit : même menu, à la position de la souris (les champs gardent copier / coller)
 addEventListener('contextmenu',e=>{if(!cx.refresh||e.target.closest('input,textarea,dialog'))return;e.preventDefault();
