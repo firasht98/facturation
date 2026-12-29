@@ -138,7 +138,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=34;
+const VERSION=38;
 const MAJ=window.Android?.mettreAJour?'https://firasht98.github.io/facturation/facturation.html':decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(window.Android?.version&&!window.Android.mettreAJour)return majAndroid(manuel);
@@ -297,7 +297,7 @@ function pageAchats(){cur=null;const l=(db.achats||[]).filter(x=>!x.suppr).sort(
  const aj=(d,i,v)=>{const k=d.slice(0,7);(m[k]=m[k]||[0,0])[i]+=v};
  db.factures.filter(x=>!x.type&&!x.annulee).forEach(x=>aj(x.date,0,calc(x).ttc));l.forEach(x=>aj(x.date,1,x.ttc));
  const tot=Object.values(m).reduce((a,v)=>[a[0]+v[0],a[1]+v[1]],[0,0]),lig=(n,v,t)=>`<tr><${t}>${n}</${t}><${t} class="n">${f(v[0])}</${t}><${t} class="n">${f(v[1])}</${t}><${t} class="n">${f(v[0]-v[1])}</${t}></tr>`;
- $('main').innerHTML=`<h2>Bilan (DT)</h2><table><tr><th>Mois</th><th>Entrées (ventes)</th><th>Sorties (achats)</th><th>Différence</th></tr>${Object.keys(m).sort().reverse().map(k=>lig(k,m[k],'td')).join('')}${lig('Total',tot,'th')}</table>
+ $('main').innerHTML=`<p><button class="p" onclick="caisse()">Contrôle de caisse</button></p><h2>Bilan (DT)</h2><table><tr><th>Mois</th><th>Entrées (ventes)</th><th>Sorties (achats)</th><th>Différence</th></tr>${Object.keys(m).sort().reverse().map(k=>lig(k,m[k],'td')).join('')}${lig('Total',tot,'th')}</table>
 <h2>Factures d'achat</h2><p><label><b>Scanner (photo ou PDF)</b><input type="file" accept="image/*,application/pdf" id="scan"></label> <button id="main_a">Saisir à la main</button></p>
 <table><tr><th>Date</th><th>Fournisseur</th><th>N°</th><th>TTC</th><th></th></tr>${l.map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.four)}</td><td>${esc(x.num)}</td><td class="n">${f(x.ttc)}</td><td><button data-s="${esc(x.id)}">Supprimer</button></td></tr>`).join('')}</table>`;
  $('scan').onchange=e=>scanner(e.target.files[0]);$('main_a').onclick=()=>ficheAchat({});
@@ -307,13 +307,35 @@ const jour=(n=0)=>new Date(Date.now()+n*864e5).toLocaleDateString('fr-CA');
 const paye=x=>(x.pay||[]).reduce((a,p)=>a+p.montant,0),du=x=>mil(calc(x).ttc-paye(x));
 function blocPaiement(){const x=db.factures.find(v=>cle(v)===cle(cur));if(cur.type||!x||x.annulee)return'';
  return `<div class="no" style="text-align:right"><p>Payé : <b>${f(paye(x))}</b> · Reste : <b style="color:#c01c1c">${f(du(x))}</b> DT</p><button onclick="paiements()">Paiements</button></div>`}
-function paiements(){const x=db.factures.find(v=>cle(v)===cle(cur)),reste=du(x),t=x.tranche||0;
- const d=panneau(`<h3>Paiements — ${esc(x.num)}</h3>${(x.pay||[]).map(p=>`<p>${esc(p.date)} : ${f(p.montant)} DT</p>`).join('')}<p>Reste : <b>${f(reste)} DT</b>${t>0&&reste>0?` · ${Math.ceil(reste/t)} tranche(s) de ${f(t)}`:''}</p>
-Montant payé maintenant<input type="number" step="0.001" id="pm">Montant prévu à chaque fois<input type="number" step="0.001" id="pt" value="${t||''}"><p><button class="p" id="pok">Enregistrer</button> <button id="fno">Fermer</button></p>`);
+// tranches prévues : une tranche est payée quand les paiements depuis le plan la couvrent
+function etat(x){let p=mil(paye(x)-(x.base||0));return(x.plan||[]).map(t=>{const reste=mil(Math.max(0,t.montant-Math.max(0,p)));p=mil(p-t.montant);return{...t,reste}})}
+function plusMois(date,i){const[a,m,j]=date.split('-').map(Number),fin=new Date(a,m+i,0).getDate();return new Date(a,m-1+i,Math.min(j,fin)).toLocaleDateString('fr-CA')}
+// le total (déjà payé + tranches restantes) doit être égal au montant de la facture
+function controle(x){const ttc=mil(calc(x).ttc),tot=mil(paye(x)+etat(x).reduce((a,t)=>a+t.reste,0)),e=mil(tot-ttc);
+ return `<p style="border:1px solid;padding:8px;color:${e===0?'#18794e':'#c01c1c'}">Facture : ${f(ttc)} · Payé + tranches : ${f(tot)}<br><b>${e===0?'✓ Le total correspond à la facture':e<0?'Il manque '+f(-e)+' DT : refaites la répartition':'Excédent de '+f(e)+' DT : refaites la répartition'}</b></p>`}
+function paiements(){const x=db.factures.find(v=>cle(v)===cle(cur)),reste=du(x);
+ const d=panneau(`<h3>Paiements — ${esc(x.num)}</h3>${(x.pay||[]).map(p=>`<p>${esc(p.date)} : ${f(p.montant)} DT</p>`).join('')}<p>Reste : <b>${f(reste)} DT</b></p>
+${etat(x).map(t=>`<div>${esc(t.date)} : ${f(t.montant)} DT ${t.reste?'· à payer '+f(t.reste):'✓ payée'}</div>`).join('')}
+${x.plan?controle(x):''}
+<p>Montant payé maintenant<input type="number" step="0.001" id="pm"><button class="p" id="pok">Enregistrer le paiement</button></p>
+<p><b>Répartir le reste</b><br><button id="mm">X DT par mois</button> <button id="md">X DT à des dates choisies</button></p><div id="zone"></div><button id="fno">Fermer</button>`);
+ const fini=async()=>{x.maj=Date.now();Object.assign(cur,{pay:x.pay,plan:x.plan,base:x.base,maj:x.maj});delete x.rr;local();d.close();form();marquer();await sync()};
+ const planifier=async plan=>{x.plan=plan;x.base=paye(x);noter('Facture '+x.num+' : '+plan.length+' tranche(s) prévues');await fini()};
  $('fno').onclick=()=>d.close();
- $('pok').onclick=async()=>{const m=+$('pm').value;if(m<0||m>reste+.0005)return alert('Le montant dépasse le reste à payer.');
-  x.tranche=+$('pt').value;if(m>0){x.pay=[...(x.pay||[]),{date:jour(),montant:m}];noter('Facture '+x.num+' : paiement '+f(m)+' DT')}
-  x.maj=Date.now();Object.assign(cur,{pay:x.pay,tranche:x.tranche,maj:x.maj});local();d.close();form();marquer();await sync()}}
+ $('pok').onclick=async()=>{const m=+$('pm').value;if(!(m>0)||m>reste+.0005)return alert('Montant invalide ou supérieur au reste.');
+  x.pay=[...(x.pay||[]),{date:jour(),montant:m}];noter('Facture '+x.num+' : paiement '+f(m)+' DT');await fini()};
+ $('mm').onclick=()=>{$('zone').innerHTML=`Montant par mois<input type="number" step="0.001" id="mx">Première date<input type="date" id="m1" value="${plusMois(jour(),1)}"><p><button class="p" id="mok">Valider</button></p>`;
+  $('mok').onclick=()=>{const m=+$('mx').value,d1=$('m1').value;if(!(m>0)||!d1||reste<=0)return alert('Indiquez le montant et la date.');if(reste/m>120)return alert('Montant trop petit (plus de 120 mois).');
+   const plan=[];for(let i=0,r=reste;r>0;i++){const v=Math.min(m,r);plan.push({date:plusMois(d1,i),montant:v});r=mil(r-v)}planifier(plan)}};
+ $('md').onclick=()=>{$('zone').innerHTML='<div id="lg"></div><button id="plus">+ Date</button> <span id="tt"></span><p><button class="p" id="dok">Valider</button></p>';
+  const total=()=>mil([...document.querySelectorAll('.tm')].reduce((a,e)=>a+ +e.value,0)),ajout=()=>{$('lg').insertAdjacentHTML('beforeend',`<div style="display:flex;gap:6px"><input type="date" class="td"><input type="number" step="0.001" class="tm" placeholder="DT" value="${Math.max(0,mil(reste-total()))||''}"></div>`)};
+  const voir=()=>{const e=mil(total()-reste);$('tt').textContent='Total '+f(total())+' / '+f(reste)+(e===0?' ✓ égal':e<0?' · il manque '+f(-e):' · excédent '+f(e));$('tt').style.color=e===0?'#18794e':'#c01c1c'};
+  $('lg').oninput=voir;ajout();voir();$('plus').onclick=()=>{ajout();voir()};
+  $('dok').onclick=()=>{const dt=[...document.querySelectorAll('.td')],plan=[...document.querySelectorAll('.tm')].map((e,i)=>({date:dt[i].value,montant:+e.value})).filter(t=>t.montant>0);
+   if(plan.some(t=>!t.date)||Math.abs(plan.reduce((a,t)=>a+t.montant,0)-reste)>.0005)return alert('Chaque tranche doit avoir une date, et leur total doit être égal au reste ('+f(reste)+').');
+   planifier(plan.sort((a,b)=>a.date.localeCompare(b.date)))}}}
+// rappel d'encaissement : la veille, le jour même et tant que la tranche n'est pas payée
+function tranches(h,dem){return db.factures.filter(x=>!x.type&&!x.annulee&&x.plan&&!(x.rr>h)&&du(x)>0).map(x=>{const t=etat(x).find(t=>t.reste>0);return t&&t.date<=dem?{o:x,k:'rr',t:x.client.nom+' doit payer '+f(t.reste)+' DT le '+t.date+' (facture '+x.num+')'}:null}).filter(Boolean)}
 // stock = quantité saisie moins les factures créées depuis cette saisie
 function resteStock(a,sauf){if(!a||a.qs==null)return null;let n=a.qs;for(const x of db.factures)if(!x.type&&!x.annulee&&x.cree>a.qd&&cle(x)!==sauf)for(const l of x.lignes)if(l.nom===a.nom)n-=l.q;return mil(n)}
 const article=nom=>db.articles.find(a=>!a.suppr&&a.nom===nom);
@@ -336,7 +358,7 @@ function pageEcheances(){cur=null;const l=(db.echeances||[]).filter(e=>!e.suppr)
  document.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const e=l[b.dataset.x];if(!confirm('Supprimer cette échéance ?'))return;e.suppr=true;e.maj=Date.now();garde()})}
 // rappels à l'ouverture : échéances à partir de la veille, stock de 5 ou moins
 function rappels(){if(!cx.refresh||$('rap'))return;const h=jour(),dem=jour(1);
- const l=[...(db.echeances||[]).filter(e=>!e.suppr&&!e.paye&&e.date<=dem&&!(e.rr>h)).map(e=>({o:e,k:'rr',t:(e.date<h?'En retard':e.date===h?'À payer aujourd’hui':'À payer demain')+' : '+e.lib+' — '+f(e.montant)+' DT'})),
+ const l=[...tranches(h,dem),...(db.echeances||[]).filter(e=>!e.suppr&&!e.paye&&e.date<=dem&&!(e.rr>h)).map(e=>({o:e,k:'rr',t:(e.date<h?'En retard':e.date===h?'À payer aujourd’hui':'À payer demain')+' : '+e.lib+' — '+f(e.montant)+' DT'})),
   ...db.articles.filter(a=>{const n=resteStock(a);return!a.suppr&&n!==null&&n<=5&&!(a.rs>h)}).map(a=>({o:a,k:'rs',t:'Stock faible : '+a.nom+' — il reste '+resteStock(a)}))];
  if(!l.length)return;
  const d=panneau(`<div id="rap"><h3>Rappels</h3>${l.map((x,i)=>`<div data-r="${i}" style="margin-bottom:10px"><b>${esc(x.t)}</b><br><button data-d>Me rappeler demain</button> ou le <input type="date" min="${dem}" style="width:150px"></div>`).join('')}<button class="p" id="fno">Fermer</button></div>`);
@@ -377,6 +399,20 @@ async function abonnes(){if(!cx.admin)return;cur=null;let c,a;
   else if(k==='mod'){const n=Math.floor(+prompt('Modifications en plus ce mois-ci ?','1'));if(!n)return;p.bonus={[m]:Math.max(0,(b?.bonus?.[m]||0)+n)}}
   else p.maj=b?.maj===false;
   try{await http(base('abonnements/'+id,cx.token),{method:'PATCH',body:JSON.stringify(p)});abonnes()}catch(e){alert(e.message)}})}
+// flous attendus = fond de départ + paiements reçus - sorties de la période
+function caisse(){const champ=(id,nom,type,v)=>`${nom}<input id="${id}" type="${type}" step="0.001" value="${v}">`,coche=(id,nom)=>`<p><label><input type="checkbox" id="${id}" style="width:auto" checked> ${nom}</label></p>`;
+ const d=panneau(`<h3>Contrôle de caisse</h3>${champ('c1','Du','date',jour())}${champ('c2','Au','date',jour())}${champ('cf','Fond de caisse au départ (DT)','number',0)}${coche('ca','Retirer les achats de la période')}${coche('ce','Retirer les échéances payées de la période')}<div id="cd"></div>${champ('cc','Argent compté dans la caisse (DT)','number','')}<h3 id="cr"></h3><button class="p" id="cok">Enregistrer le contrôle</button> <button id="fno">Fermer</button>`);
+ let res='';
+ const calculer=()=>{const du1=$('c1').value,au=$('c2').value,dans=x=>x.date>=du1&&x.date<=au,somme=(l,k)=>mil(l.filter(dans).reduce((a,x)=>a+x[k],0));
+  const recu=somme(db.factures.filter(x=>!x.type&&!x.annulee).flatMap(x=>x.pay||[]),'montant'),
+   ach=$('ca').checked?somme((db.achats||[]).filter(x=>!x.suppr),'ttc'):0,ech=$('ce').checked?somme((db.echeances||[]).filter(e=>!e.suppr&&e.paye),'montant'):0,
+   att=mil(+$('cf').value+recu-ach-ech);
+  $('cd').innerHTML=`<p>Paiements reçus : ${f(recu)}<br>Achats : − ${f(ach)}<br>Échéances : − ${f(ech)}<br><b>Attendu en caisse : ${f(att)} DT</b></p>`;
+  if($('cc').value===''){res='';$('cr').textContent='';return}
+  const e=mil(+$('cc').value-att);res=e===0?'Caisse juste':e<0?'Il manque '+f(-e)+' DT':'Excédent de '+f(e)+' DT';
+  $('cr').textContent=res;$('cr').style.color=e===0?'#18794e':e<0?'#c01c1c':'#b26a00'};
+ d.oninput=calculer;calculer();$('fno').onclick=()=>d.close();
+ $('cok').onclick=async()=>{if(!res)return alert('Saisissez l’argent compté.');noter('Caisse du '+$('c1').value+' au '+$('c2').value+' : '+res);local();d.close();msg(res);await sync()}}
 function listes(){$('dc').innerHTML=db.clients.filter(c=>!c.suppr).map(c=>`<option value="${esc(c.nom)}">`).join('');
  $('da').innerHTML=db.articles.filter(a=>!a.suppr).map(a=>`<option value="${esc(a.nom)}">`).join('')}
 
@@ -399,7 +435,7 @@ ${fo?`<td><span style="display:flex;gap:4px;align-items:center"><input class="no
 <td class="n">${f(l.q*l.pu)}</td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
 <button class="no" onclick="ajouterLignes()">Ajouter des lignes</button>
 ${totaux(cur)}${blocPaiement()}
-${dv?'<p><b>Ce devis est valable 10 jours à compter de sa date.</b></p>':''}
+${dv?'<p><b>Modalités de paiement : 50 % à la commande (${f(mil(calc(cur).ttc/2))} DT), le reste à la livraison (${f(mil(calc(cur).ttc-mil(calc(cur).ttc/2)))} DT).</b></p><p><b>Ce devis est valable 10 jours à compter de sa date.</b></p>':''}
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
 <p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button> <button onclick="blDepuisFacture()">Créer le bon de livraison</button>${!cur.type&&!cur.annulee&&db.factures.some(x=>cle(x)===cle(cur))?' <button onclick="annulerFacture()">Annuler la facture</button>':''}</p>`}
 function choisirFodec(){const l=cur.lignes.filter(x=>x.nom);if(!l.length)return;
