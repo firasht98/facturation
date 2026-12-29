@@ -138,7 +138,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=38;
+const VERSION=39;
 const MAJ=window.Android?.mettreAJour?'https://firasht98.github.io/facturation/facturation.html':decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(window.Android?.version&&!window.Android.mettreAJour)return majAndroid(manuel);
@@ -421,7 +421,7 @@ async function nouvelle(){await enligne();if(!actif()){bloque();return false}con
  cur={id:crypto.randomUUID(),num:an+'-'+String(n).padStart(3,'0'),date:new Date().toLocaleDateString('fr-CA'),client:{nom:'',adr:'',mf:''},lignes:Array.from({length:5},ligneVide),tva:db.set.tva,timbre:db.set.timbre,entete:db.set.entete,neuf:true};form();marquer()}
 function head(x){const b=db.set.logo&&db.set.bande;return (b?`<img class="bande" src="${db.set.logo}">`:'')+`<div class="row"><div>${db.set.logo&&!b?`<img class="logo" src="${db.set.logo}"><br>`:''}<pre>${esc(x.entete)}</pre></div>`}
 function form(){if(cur.type==='bl')return formBL();const c=cur.client,dv=cur.type==='dv',tv=colTva(cur),fo=!!cur.fodec;
- const coche=(k,nom,v)=>`<label style="margin-left:16px"><input type="checkbox" style="width:auto" ${v?'checked':''} onchange="cur.${k}=this.checked;form();if('${k}'==='fodec'&&this.checked)choisirFodec()"> ${nom}</label>`;
+ const coche=(k,nom,v)=>`<label style="margin-left:16px"><input type="checkbox" style="width:auto" ${v?'checked':''} onchange="cur.${k}=this.checked;if('${k}'==='fodec'&&this.checked)cur.lignes.forEach(l=>l.fc??=true);form()"> ${nom}</label>`;
  const num=(i,k,v,pas)=>`<input type="number" step="${pas||'any'}" value="${v}" onchange="ligne(${i},'${k}',this.value)">`;
  $('main').innerHTML=head(cur)+`<div><h2>${dv?'Devis':'Facture'} N° ${cur.num}</h2>Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
 <div class="row"><div>Client <span class="no">(choisir ou taper un nouveau)</span><input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div>
@@ -434,7 +434,7 @@ ${cur.lignes.map((l,i)=>`<tr class="${l.nom?'':'no'}"><td><input list="da" value
 ${fo?`<td><span style="display:flex;gap:4px;align-items:center"><input class="no" type="checkbox" style="width:auto" ${l.fc?'checked':''} onchange="cur.lignes[${i}].fc=this.checked;form()">${l.fc?num(i,'tf',l.tf??1)+'%':''}</span></td>`:''}${tv?`<td>${num(i,'tva',l.tva??cur.tva)}</td>`:''}
 <td class="n">${f(l.q*l.pu)}</td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
 <button class="no" onclick="ajouterLignes()">Ajouter des lignes</button>
-${totaux(cur)}${blocPaiement()}
+<div id="tots">${totaux(cur)}</div>${blocPaiement()}
 ${dv?'<p><b>Modalités de paiement : 50 % à la commande (${f(mil(calc(cur).ttc/2))} DT), le reste à la livraison (${f(mil(calc(cur).ttc-mil(calc(cur).ttc/2)))} DT).</b></p><p><b>Ce devis est valable 10 jours à compter de sa date.</b></p>':''}
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
 <p class="no"><button class="p" onclick="enregistrer()">Enregistrer</button> <button onclick="imprimer()">Imprimer / PDF</button> <button onclick="blDepuisFacture()">Créer le bon de livraison</button>${!cur.type&&!cur.annulee&&db.factures.some(x=>cle(x)===cle(cur))?' <button onclick="annulerFacture()">Annuler la facture</button>':''}</p>`}
@@ -460,10 +460,14 @@ function prendre(t){const l=db.factures.filter(x=>x.type===t).sort((a,b)=>b.num.
   if(t==='bl')v.lignes.forEach(x=>{const a=db.articles.find(a=>!a.suppr&&a.nom===x.nom);if(a){x.pu=a.pu;x.fc=a.fc;x.tf=a.tf}});
   Object.assign(cur,{client:v.client,lignes:v.lignes,ref:v.num},t==='dv'?{colTva:colTva(v),fodec:v.fodec,tva:v.tva,avecTva:v.avecTva}:{});d.close();form()})}
 const ligneVide=()=>({nom:'',q:1,pu:0});
-function ajouterLignes(){const n=Math.min(50,Math.floor(+prompt('Combien de lignes ajouter ?','1')));if(n>0){cur.lignes.push(...Array.from({length:n},ligneVide));form()}}
+function ajouterLignes(){const n=Math.min(50,Math.floor(+prompt('Combien de lignes ajouter ?','1')));if(n>0){if(cur.fodec)setTimeout(()=>{cur.lignes.forEach(l=>{if(!l.nom)l.fc??=true});form()});cur.lignes.push(...Array.from({length:n},ligneVide));form()}}
+// les totaux suivent la saisie, sans attendre de quitter la case
+document.addEventListener('input',e=>{const m=(e.target.getAttribute('onchange')||'').match(/^ligne\((\d+),'(q|pu|tva|tf)'/);
+ if(!m||!cur||!$('tots'))return;const l=cur.lignes[m[1]];l[m[2]]=+e.target.value;
+ e.target.closest('tr').querySelector('td.n').textContent=f(l.q*l.pu);$('tots').innerHTML=totaux(cur)});
 function client(v){const k=db.clients.find(c=>!c.suppr&&c.nom===v.trim());cur.client=k?{...k}:{...cur.client,nom:v.trim()};form()}
 function ligne(i,k,v){const l=cur.lignes[i];l[k]=k==='nom'?v.trim():+v;
- if(k==='nom'){const a=db.articles.find(a=>!a.suppr&&a.nom===l.nom);if(a){l.pu=a.pu;l.fc=a.fc;l.tf=a.tf}}
+ if(k==='nom'){const a=db.articles.find(a=>!a.suppr&&a.nom===l.nom);if(a){l.pu=a.pu;l.fc=a.fc??(cur.fodec||undefined);l.tf=a.tf}}
  // léger délai pour que le clic sur un bouton passe avant le réaffichage
  setTimeout(form,150)}
 const mil=v=>Math.round(v*1000)/1000;
