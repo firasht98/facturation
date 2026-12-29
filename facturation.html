@@ -138,7 +138,7 @@ async function entrer(){const password=$('pw').value,retenir=$('sm').checked;
  catch(e){return alert('Connexion impossible : '+erreur(e))}
  document.querySelector('nav').style.display='';const e=await sync();listes();liste();cx.pseudo='';await chargerProfil();accueil();msg(e);exiger()}
 function deconnexion(){cx.refresh=cx.token='';garder();ecran()}
-const VERSION=39;
+const VERSION=40;
 const MAJ=window.Android?.mettreAJour?'https://firasht98.github.io/facturation/facturation.html':decodeURIComponent((location.hash.match(/maj=([^&]+)/)||[])[1]||'');
 async function verifier(manuel){
  if(window.Android?.version&&!window.Android.mettreAJour)return majAndroid(manuel);
@@ -339,9 +339,9 @@ function tranches(h,dem){return db.factures.filter(x=>!x.type&&!x.annulee&&x.pla
 // stock = quantité saisie moins les factures créées depuis cette saisie
 function resteStock(a,sauf){if(!a||a.qs==null)return null;let n=a.qs;for(const x of db.factures)if(!x.type&&!x.annulee&&x.cree>a.qd&&cle(x)!==sauf)for(const l of x.lignes)if(l.nom===a.nom)n-=l.q;return mil(n)}
 const article=nom=>db.articles.find(a=>!a.suppr&&a.nom===nom);
-function alerteStock(l){const a=article(l.nom);let n=resteStock(a,cle(cur));if(n===null||cur.type)return'';
- if(!cur.cree||cur.cree>a.qd)n=mil(n-cur.lignes.filter(x=>x.nom===l.nom).reduce((s,x)=>s+x.q,0));
- return `<div class="no" style="color:#c01c1c;font-weight:600">il reste ${n} unités</div>`}
+function alerteStock(l){const a=article(l.nom);let n=resteStock(a,cle(cur));if(n===null)return'';
+ if(!cur.type&&(!cur.cree||cur.cree>a.qd))n=mil(n-cur.lignes.filter(x=>x.nom===l.nom).reduce((s,x)=>s+x.q,0));
+ return `<div class="no" style="color:${n>10?'#18794e':'#c01c1c'};font-weight:600">il reste ${n} unités</div>`}
 function pageStock(){cur=null;const l=db.articles.filter(a=>!a.suppr).sort((a,b)=>a.nom.localeCompare(b.nom));
  $('main').innerHTML=`<h2>Stock</h2><table><tr><th>Article</th><th>Quantité</th>${lectureSeule()?'':'<th></th>'}</tr>${l.map((a,i)=>{const n=resteStock(a);return `<tr><td>${esc(a.nom)}</td><td class="n" ${n!==null&&n<=5?'style="color:#c01c1c;font-weight:700"':''}>${n===null?'—':n}</td>${lectureSeule()?'':`<td><button data-e="${i}">+ Entrée</button> <button data-q="${i}">Corriger</button></td>`}</tr>`}).join('')}</table>${l.length?'':'<p>Ajoutez d’abord des articles dans « Articles ».</p>'}`;
  const regler=async(a,ajout)=>{const v=prompt(ajout?'Quantité reçue à ajouter':'Quantité réelle en stock');if(v===null||v===''||isNaN(+v))return;
@@ -527,7 +527,7 @@ async function blDepuisFacture(){if(!await enregistrer())return;const src=JSON.p
 function formBL(){const c=cur.client;
  $('main').innerHTML=head(cur)+`<div><h2>Bon de livraison N° ${cur.num}</h2>${cur.ref?'<p>Réf. : '+esc(cur.ref)+'</p>':''}Date<input type="date" value="${cur.date}" onchange="cur.date=this.value"></div></div>
 <div class="row"><div>Client<input list="dc" value="${esc(c.nom)}" onchange="client(this.value)"></div><div>Adresse de livraison<input value="${esc(c.adr)}" onchange="cur.client.adr=this.value">Matricule fiscal<input value="${esc(c.mf)}" onchange="cur.client.mf=this.value"></div></div>
-<table><tr><th>Désignation</th><th width="120">Quantité</th><th class="no" width="40"></th></tr>${cur.lignes.map((l,i)=>`<tr class="${l.nom?'':'no'}"><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)"></td><td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
+<table><tr><th>Désignation</th><th width="120">Quantité</th><th class="no" width="40"></th></tr>${cur.lignes.map((l,i)=>`<tr class="${l.nom?'':'no'}"><td><input list="da" value="${esc(l.nom)}" onchange="ligne(${i},'nom',this.value)">${alerteStock(l)}</td><td><input type="number" step="any" value="${l.q}" onchange="ligne(${i},'q',this.value)"></td><td class="no"><button onclick="cur.lignes.splice(${i},1);form()">✕</button></td></tr>`).join('')}</table>
 <button class="no" onclick="ajouterLignes()">Ajouter des lignes</button>
 <div class="row" style="margin-top:24px"><div style="border:1px solid #6d808c;height:100px;padding:6px">Livré par</div><div style="border:1px solid #6d808c;height:100px;padding:6px">Reçu par (signature et cachet)</div></div>
 ${db.set.pied?`<img class="pied" src="${db.set.pied}">`:''}
